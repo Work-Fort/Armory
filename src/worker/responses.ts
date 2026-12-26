@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { ProblemSchema, toWireJsonString, type ProblemErrorSchema } from "@workfort/proto";
+import type { ManifestError } from "./manifest";
 
 /** Static files get the same values from web/public/_headers (a test compares them). */
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -30,6 +33,44 @@ export function noStore(response: Response): Response {
   return uncached;
 }
 
-export function errorResponse(status: number, message: string, headers?: HeadersInit): Response {
-  return noStore(Response.json({ error: message }, { status, headers }));
+const TITLES = {
+  400: "Bad Request",
+  404: "Not Found",
+  405: "Method Not Allowed",
+  422: "Unprocessable Content",
+  429: "Too Many Requests",
+  500: "Internal Server Error",
+} as const;
+
+export interface ErrorOptions {
+  /** One entry per invalid value. Leave out the location if no single field is wrong. */
+  errors?: MessageInitShape<typeof ProblemErrorSchema>[];
+  headers?: HeadersInit;
+}
+
+/** Every error of the API: a workfort.common.v1.Problem (RFC 9457). `code` is for programs. */
+export function errorResponse(
+  status: keyof typeof TITLES,
+  code: string,
+  detail: string,
+  { errors = [], headers }: ErrorOptions = {},
+): Response {
+  const problem = create(ProblemSchema, { title: TITLES[status], status, detail, code, errors });
+  const response = noStore(new Response(toWireJsonString(ProblemSchema, problem), { status, headers }));
+  response.headers.set("Content-Type", "application/problem+json; charset=utf-8");
+  return response;
+}
+
+export const notFound = () => errorResponse(404, "not_found", "not found");
+
+export const methodNotAllowed = () =>
+  errorResponse(405, "method_not_allowed", "method not allowed", { headers: { Allow: "GET, HEAD" } });
+
+/** The answer to a refused manifest. `prefix` is where the request had the manifest. */
+export function manifestProblem(errors: readonly ManifestError[], prefix = "body.app"): Response {
+  return errorResponse(422, "invalid_manifest", "the app manifest is not valid", {
+    errors: errors.map(({ path, message }) =>
+      path ? { location: `${prefix}.${path}`, message } : { message: `the manifest ${message}` },
+    ),
+  });
 }

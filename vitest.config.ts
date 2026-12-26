@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     projects: [
       { test: { name: "build", include: ["test/build/**/*.test.ts"] } },
+      { test: { name: "unit", include: ["test/unit/**/*.test.ts"] } },
       {
         plugins: [
           cloudflareTest(async () => ({
@@ -19,6 +20,8 @@ export default defineConfig({
           name: "worker",
           include: ["test/worker/**/*.test.ts"],
           setupFiles: ["./test/worker/setup.ts"],
+          // Bundled once, instead of loading its more than 100 modules one by one.
+          deps: { optimizer: { ssr: { enabled: true, include: ["@workfort/proto"] } } },
         },
       },
     ],

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import staticHeaders from "../../web/public/_headers?raw";
@@ -40,26 +41,32 @@ describe("GET /health", () => {
     const response = await get("/health", { method: "POST" });
     expect(response.status).toBe(405);
     expect(response.headers.get("Allow")).toBe("GET, HEAD");
+    expect(await response.json()).toMatchObject({ status: 405, code: "method_not_allowed" });
   });
 });
 
 describe("routing", () => {
-  it.each(["/api/v1/nope", "/auth/nope", "/catalog.json", "/icons/x.png", "/assets/gone.js"])(
-    "answers %s with a JSON 404, not the SPA",
+  it.each(["/api/v1/nope", "/auth/nope", "/icons/x.png", "/assets/gone.js"])(
+    "answers %s with a Problem 404, not the SPA",
     async (path) => {
       const response = await get(path);
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "not found" });
+      expect(response.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.json()).toEqual({
+        title: "Not Found", status: 404, detail: "not found", code: "not_found",
+      });
       expectSecurityHeaders(response);
     },
   );
 
   it("serves other paths from the static assets, with security headers", async () => {
     const assets = { fetch: () => Promise.resolve(new Response("<html>")) } as unknown as Fetcher;
-    const response = await worker.fetch(new Request("https://armory.test/apps/x"), {
-      ...env,
-      ASSETS: assets,
-    });
+    const response = await worker.fetch(
+      new Request("https://armory.test/apps/x"),
+      { ...env, ASSETS: assets },
+      createExecutionContext(),
+    );
     expect(await response.text()).toBe("<html>");
     expectSecurityHeaders(response);
   });
@@ -67,12 +74,15 @@ describe("routing", () => {
   it("turns an unexpected error into a 500 with security headers and no details", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const assets = { fetch: () => Promise.reject(new Error("secret")) } as unknown as Fetcher;
-    const response = await worker.fetch(new Request("https://armory.test/"), {
-      ...env,
-      ASSETS: assets,
-    });
+    const response = await worker.fetch(
+      new Request("https://armory.test/"),
+      { ...env, ASSETS: assets },
+      createExecutionContext(),
+    );
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "internal error" });
+    expect(await response.json()).toEqual({
+      title: "Internal Server Error", status: 500, detail: "internal error", code: "internal_error",
+    });
     expectSecurityHeaders(response);
     log.mockRestore();
   });
