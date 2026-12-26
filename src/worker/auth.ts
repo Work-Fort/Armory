@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Sign-in with GitHub. These are the only requests the Worker makes to another
-// server, and only to fixed URLs.
+// Sign-in with GitHub, and looking up its users. These are the only requests the Worker makes to another
+// server, and only to github.com and api.github.com.
 import { MeResponseSchema } from "@workfort/proto";
+import type { Fields } from "./body";
 import { errorResponse } from "./responses";
 import {
   base64Url,
@@ -95,7 +96,7 @@ async function finishSignIn(request: Request, env: Cloudflare.Env): Promise<Resp
 async function githubUser(
   exchange: Record<string, string>,
 ): Promise<{ id: number; login: string } | undefined> {
-  const answer = await githubJson("https://github.com/login/oauth/access_token", {
+  const { json: answer } = await githubJson("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { Accept: "application/json" },
     body: new URLSearchParams(exchange),
@@ -104,33 +105,77 @@ async function githubUser(
   const token = answer?.access_token;
   if (typeof token !== "string" || !token) return undefined;
 
-  const profile = await githubJson("https://api.github.com/user", {
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token}`,
-      "User-Agent": "workfort-armory",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
+  const { json } = await githubJson("https://api.github.com/user", {
+    headers: { ...API_HEADERS, Authorization: `Bearer ${token}` },
   });
+  return userOf(json);
+}
+
+const API_HEADERS = {
+  Accept: "application/vnd.github+json",
+  "User-Agent": "workfort-armory",
+  "X-GitHub-Api-Version": "2022-11-28",
+};
+
+function userOf(profile: Record<string, unknown> | undefined): { id: number; login: string } | undefined {
   const { id, login } = profile ?? {};
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0 && typeof login === "string" && login
     ? { id, login }
     : undefined;
 }
 
-async function githubJson(url: string, init: RequestInit): Promise<Record<string, unknown> | undefined> {
+/**
+ * The user in the fields github_user_id and github_login, or the response that
+ * refuses the request. GitHub must know the ID by that login, so a mistyped ID
+ * can't give rights to a stranger or block one. Organizations have an ID and a
+ * login too, but can't sign in.
+ */
+export async function namedUser(
+  env: Cloudflare.Env,
+  fields: Fields,
+): Promise<{ id: number; login: string } | Response> {
+  const id = fields.githubId("github_user_id");
+  const login = fields.text("github_login", { max: 100 });
+  const invalid = fields.refusal();
+  if (invalid) return invalid;
+
+  // Without the app's credentials GitHub allows only 60 requests an hour per
+  // address, and Workers share their addresses.
+  const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env;
+  const { json, status } = await githubJson(`https://api.github.com/user/${String(id)}`, {
+    headers: {
+      ...API_HEADERS,
+      ...(clientId && clientSecret ? { Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}` } : {}),
+    },
+  });
+  if (status === 404) return errorResponse(409, "login_mismatch", `GitHub has no user with the ID ${String(id)}`);
+  const user = userOf(json);
+  if (user?.id !== id) return errorResponse(502, "github_error", "GitHub did not confirm the user: try again later");
+  if (user.login.toLowerCase() !== login.toLowerCase()) {
+    return errorResponse(409, "login_mismatch", `the GitHub user with the ID ${String(id)} is ${user.login}`);
+  }
+  return json?.type === "User"
+    ? user
+    : errorResponse(409, "not_a_user", `${user.login} is not a user on GitHub, such as an organization`);
+}
+
+async function githubJson(
+  url: string,
+  init: RequestInit,
+): Promise<{ status?: number; json?: Record<string, unknown> }> {
   try {
     const response = await fetch(url, {
       ...init,
       redirect: "manual",
       signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
     });
-    if (response.ok) return await response.json();
-    console.error("sign-in: GitHub answered", url, response.status);
+    if (response.ok) return { status: response.status, json: await response.json() };
+    console.error("GitHub answered", url, response.status);
+    return { status: response.status };
   } catch {
-    console.error("sign-in: no usable answer from", url);
+    console.error("no usable answer from", url);
+    return {};
   }
-  return undefined;
 }
 
 /** POST /auth/logout */

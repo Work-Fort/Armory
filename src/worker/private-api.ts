@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Everything that depends on who is asking. Nothing here is cached or readable
 // from another origin.
+import { adminRoute } from "./admin";
 import { githubCallback, githubSignIn, logout, me } from "./auth";
+import { uploadIcon } from "./icons";
 import { errorResponse, methodNotAllowed, noStore } from "./responses";
+import { requireAdmin } from "./session";
 import {
   createSubmission,
   getSubmission,
@@ -14,6 +17,8 @@ import {
 type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
 type Methods = Partial<Record<string, Handler>>;
 
+const ADMIN = "/api/v1/admin/";
+
 /** Answers a path under /auth/ or /api/, or returns undefined if there is none. */
 export async function privateApi(request: Request, env: Cloudflare.Env): Promise<Response | undefined> {
   const { origin, pathname } = new URL(request.url);
@@ -24,7 +29,15 @@ export async function privateApi(request: Request, env: Cloudflare.Env): Promise
     return errorResponse(403, "origin_mismatch", "the Origin header is missing or from another site");
   }
 
-  const methods = route(pathname);
+  let methods: Methods | undefined;
+  if (pathname.startsWith(ADMIN)) {
+    // Also before routing, for the same reason.
+    const admin = await requireAdmin(request, env);
+    if (admin instanceof Response) return admin;
+    methods = adminRoute(pathname.slice(ADMIN.length), admin);
+  } else {
+    methods = route(pathname);
+  }
   if (!methods) return undefined;
   const handler = methods[request.method];
   return handler
@@ -45,6 +58,8 @@ function route(pathname: string): Methods | undefined {
       return { POST: logout };
     case "/api/v1/me":
       return readable(me);
+    case "/api/v1/icons":
+      return { POST: uploadIcon };
     case "/api/v1/submissions":
       return { POST: createSubmission };
     case "/api/v1/submissions/mine":

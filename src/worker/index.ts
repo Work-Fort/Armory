@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { health } from "./health";
+import { deleteUnusedIcons, iconPreview } from "./icons";
 import { publicApi } from "./public-api";
 import { privateApi } from "./private-api";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
@@ -21,7 +22,11 @@ async function route(
     return health(env);
   }
 
-  const response = (await publicApi(request, env, ctx)) ?? (await privateApi(request, env));
+  const open = await publicApi(request, env, ctx);
+  // Its 404 is also the answer to everybody who may not see an unpublished icon.
+  if (open) return (open.status === 404 && (await iconPreview(request, env))) || open;
+
+  const response = await privateApi(request, env);
   if (response) return response;
 
   // /assets/ is here because a request for an existing file never gets this
@@ -41,5 +46,10 @@ export default {
       response = errorResponse(500, "internal_error", "internal error");
     }
     return withSecurityHeaders(request, response);
+  },
+
+  /** Runs every hour: see the crons in wrangler.toml. */
+  async scheduled(_controller, env) {
+    await deleteUnusedIcons(env);
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

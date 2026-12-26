@@ -7,19 +7,19 @@ import {
   SubmissionResponseSchema,
   toWireJsonString,
 } from "@workfort/proto";
+import { readJson } from "./body";
 import { textProblem, validateManifest } from "./manifest";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
 import { bootstrapAdmins, requirePublisher, type User } from "./session";
 import { catalogApp, JSON_TYPE, messageJson, readPaging, type AppRow } from "./wire";
 
-const BODY_MAX = 64 * 1024;
 const NOTE_MAX = 1000;
 const PENDING_MAX = 5;
 const DAILY_MAX = 10;
 const REVISIONS_MAX = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-interface SubmissionRow extends AppRow {
+export interface SubmissionRow extends AppRow {
   id: string;
   status: string;
   revision: number;
@@ -31,17 +31,20 @@ interface SubmissionRow extends AppRow {
   submitter_github_login: string;
 }
 
-/** Submissions with their latest revision. */
-const SELECT_SUBMISSIONS = `
+/** Selects submissions, as `s`, with their latest revision, as `r`. */
+export const selectSubmissions = (columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
-    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note
+    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note${columns}
   FROM submissions AS s
-  JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision`;
+  JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
+  ${joins}`;
+
+const SELECT_SUBMISSIONS = selectSubmissions();
 
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
   env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
 
-const submission = (row: SubmissionRow, origin: string) => ({
+export const submission = (row: SubmissionRow, origin: string) => ({
   id: row.id,
   status: row.status,
   revision: row.revision,
@@ -55,37 +58,15 @@ const submission = (row: SubmissionRow, origin: string) => ({
   iconSha256: row.icon_sha256 ?? undefined,
 });
 
-function submissionResponse(request: Request, row: unknown, status = 200): Response {
+export function submissionResponse(request: Request, row: unknown, status = 200): Response {
   const body = messageJson(SubmissionResponseSchema, {
     submission: submission(row as SubmissionRow, new URL(request.url).origin),
   });
   return new Response(body, { status, headers: { "Content-Type": JSON_TYPE } });
 }
 
-const notPending = () => errorResponse(409, "not_pending", "the submission is no longer pending");
+export const notPending = () => errorResponse(409, "not_pending", "the submission is no longer pending");
 const notOwner = () => errorResponse(403, "not_owner", "this app belongs to another publisher");
-
-/** The request's JSON body, or the response that refuses it. */
-async function readBody(request: Request): Promise<{ json: unknown } | Response> {
-  const tooLarge = () =>
-    errorResponse(413, "body_too_large", `the body must be at most ${String(BODY_MAX)} bytes`);
-  if (Number(request.headers.get("Content-Length") ?? 0) > BODY_MAX) return tooLarge();
-
-  // Counted while reading, because a chunked body has no Content-Length.
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
-    size += chunk.length;
-    if (size > BODY_MAX) return tooLarge();
-    chunks.push(chunk);
-  }
-  try {
-    const text = await new Blob(chunks).arrayBuffer();
-    return { json: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(text)) as unknown };
-  } catch {
-    return errorResponse(400, "invalid_json", "the body must be JSON in UTF-8");
-  }
-}
 
 interface Draft extends AppRow {
   appId: string;
@@ -103,7 +84,7 @@ async function readDraft(
   user: User,
   edited?: string,
 ): Promise<Draft | Response> {
-  const body = await readBody(request);
+  const body = await readJson(request);
   if (body instanceof Response) return body;
   if (typeof body.json !== "object" || body.json === null || Array.isArray(body.json)) {
     return errorResponse(422, "invalid_submission", "the body must be a JSON object");
@@ -138,7 +119,8 @@ async function readDraft(
       errors.push({ location: "body.icon_sha256", message: "must be 64 lowercase hex characters" });
     } else if (manifest.ok) {
       iconExt = await env.DB.prepare(
-        `SELECT ext FROM icons WHERE sha256 = ?1 AND (uploaded_by_github_id = ?2 OR EXISTS (
+        `SELECT ext FROM icons WHERE sha256 = ?1 AND (EXISTS (
+           SELECT 1 FROM icon_uploads WHERE sha256 = ?1 AND github_user_id = ?2) OR EXISTS (
            SELECT 1 FROM apps WHERE id = ?3 AND icon_sha256 = ?1 AND (owner_github_id = ?2 OR ?4)))`,
       )
         .bind(sha256, user.id, manifest.app.id, user.isAdmin ? 1 : 0)
@@ -172,7 +154,7 @@ async function readDraft(
  * An app that exists may have only one pending submission, or approving an older
  * one after a newer one would bring the old version back. One from somebody who
  * can no longer submit the app doesn't count, because it can't be approved: such
- * as when two publishers asked for the same new name and the other one got it.
+ * as when they are blocked, or no longer an admin.
  */
 const CHECKS = `
   SELECT
@@ -180,7 +162,9 @@ const CHECKS = `
     (SELECT id FROM submissions
       WHERE app_id = ?1 AND submitter_github_id = ?2 AND status = 'pending') AS own_pending,
     EXISTS (SELECT 1 FROM submissions AS s JOIN apps AS a ON a.id = s.app_id
-      WHERE s.app_id = ?1 AND s.status = 'pending' AND (s.submitter_github_id = a.owner_github_id
+      WHERE s.app_id = ?1 AND s.status = 'pending'
+        AND s.submitter_github_id NOT IN (SELECT github_user_id FROM blocked_publishers)
+        AND (s.submitter_github_id = a.owner_github_id
         OR s.submitter_github_id IN (SELECT github_user_id FROM admins)
         OR s.submitter_github_id IN (SELECT value FROM json_each(?4)))) AS app_pending,
     (SELECT count(*) FROM submissions

@@ -52,9 +52,10 @@ const addApp = (id: string, owner: number, status = "published", icon: string | 
     .bind(id, owner, icon, status, NOW, NOW)
     .run();
 const addIcon = (uploader: number, sha256 = SHA) =>
-  env.DB.prepare("INSERT INTO icons VALUES (?, 'png', 'image/png', x'00', 1, ?, ?)")
-    .bind(sha256, uploader, NOW)
-    .run();
+  env.DB.batch([
+    env.DB.prepare("INSERT INTO icons VALUES (?, 'png', 'image/png', x'00', 1, ?, ?)").bind(sha256, uploader, NOW),
+    env.DB.prepare("INSERT INTO icon_uploads VALUES (?, ?, ?)").bind(sha256, uploader, NOW),
+  ]);
 const count = (table: string) => env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<number>("n");
 const revisions = async (id: string) =>
   (
@@ -192,6 +193,16 @@ describe("POST /api/v1/submissions", () => {
     await refused(create(owner), 409, "pending_exists");
     // The published version stays as it was.
     expect(await env.DB.prepare("SELECT manifest_json, status FROM apps").first()).toEqual({ manifest_json: "{}", status });
+  });
+
+  it("doesn't let the pending submission of a blocked admin hold up the owner", async () => {
+    const [owner, admin] = [await signIn(1), await signIn(3)];
+    await addAdmin(3);
+    await addApp("slate", 1);
+    await created(create(admin));
+    await refused(create(owner), 409, "pending_exists");
+    await block(3);
+    await created(create(owner));
   });
 
   it("allows one pending submission per publisher for a new name", async () => {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { GITHUB_ID } from "./body";
 import { errorResponse } from "./responses";
 import { sha256Hex } from "./wire";
 
@@ -84,11 +85,8 @@ export async function endSession(request: Request, env: Cloudflare.Env): Promise
 
 /** The admins from the configuration. Further ones are in the table admins. */
 export function bootstrapAdmins(env: Cloudflare.Env): number[] {
-  return (env.ADMIN_GITHUB_IDS ?? "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => /^[1-9]\d{0,14}$/.test(id))
-    .map(Number);
+  const ids = (env.ADMIN_GITHUB_IDS ?? "").split(",").map((id) => id.trim());
+  return [...new Set(ids.filter((id) => GITHUB_ID.test(id)).map(Number))];
 }
 
 /** The signed-in user. Admin rights and blocks are read every time, never kept in the session. */
@@ -118,4 +116,11 @@ export async function requirePublisher(request: Request, env: Cloudflare.Env): P
   if (!user) return errorResponse(401, "unauthenticated", "sign in first");
   if (user.isBlocked) return errorResponse(403, "blocked", "this account may not publish apps");
   return user;
+}
+
+/** The signed-in user if they are an admin, or the response that refuses the request. */
+export async function requireAdmin(request: Request, env: Cloudflare.Env): Promise<User | Response> {
+  const user = await currentUser(request, env);
+  if (!user) return errorResponse(401, "unauthenticated", "sign in first");
+  return user.isAdmin ? user : errorResponse(403, "not_admin", "only admins may do this");
 }
