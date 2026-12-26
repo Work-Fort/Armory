@@ -37,9 +37,35 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 - **Catalog changes** must raise `catalog_meta.version` and set `updated_at` in the same D1 `batch()`. The `ETag` of `/catalog.json` comes from that version, so without it Scope keeps the old catalog.
 - **App manifests** go through `validateManifest` in `src/worker/manifest.ts` before they are stored. It refuses unknown keys, so a new Proto field needs a check there first.
 
+## Sign-in and publisher API
+
+For the web app on the same origin only: no CORS and `Cache-Control: no-store`. The bodies are `workfort.armory.v1` types too, and errors are the same `Problem`.
+
+| Path | Does |
+|---|---|
+| `GET /auth/github`, `GET /auth/github/callback` | Signs in with GitHub, without any scope. The GitHub token is never stored |
+| `POST /auth/logout` | Ends the session |
+| `GET /api/v1/me` | Who is signed in, also when nobody is |
+| `POST /api/v1/submissions` | Submits a new app or an update, as revision 1. At most 5 pending, and 10 in 24 hours |
+| `GET /api/v1/submissions/mine?page=&limit=` | The caller's submissions, newest first |
+| `GET /api/v1/submissions/{id}` | One of them |
+| `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision |
+| `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
+
+- **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
+- **Who may do what** comes from `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
+- **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
+
+To sign in locally, create a GitHub OAuth app with the callback URL `http://localhost:8787/auth/github/callback` and put `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_IDS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
+
 ## Deployment
 
 `.github/workflows/deploy.yml` applies the D1 migrations and deploys the Worker when a release is published or the workflow is started by hand. It needs the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable `CLOUDFLARE_D1_DATABASE_ID`, and does nothing until they are set.
+
+Sign-in needs three Worker secrets, set once with `wrangler secret put <name> --env production`. Without the first two it answers 503.
+
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`: the GitHub OAuth app, with the callback URL `https://apps.workfort.dev/auth/github/callback`.
+- `ADMIN_GITHUB_IDS`: numeric GitHub user IDs of the first admins, separated by commas.
 
 ## License
 

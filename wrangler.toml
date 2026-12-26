@@ -39,3 +39,9 @@ migrations_dir = "migrations"
 name = "SEARCH_RATE_LIMITER"
 namespace_id = "1001" # any number that no other limiter of the account uses
 simple = { limit = 120, period = 60 }
+
+# Flood guard on /auth/github and its callback, so one sign-in counts twice.
+[[env.production.ratelimits]]
+name = "SIGN_IN_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }

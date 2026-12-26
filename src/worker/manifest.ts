@@ -66,7 +66,7 @@ const PLACEHOLDERS = /\$\{WORKFORT_OIDC_(?:ISSUER|AUDIENCE|JWKS_URL)\}/g;
 
 type Obj = Record<string, unknown>;
 
-interface TextRule {
+export interface TextRule {
   max: number;
   optional?: boolean;
   /** Allows line feeds. */
@@ -181,7 +181,8 @@ class Checker {
 
 const join = (path: string, key: string) => (path ? `${path}.${key}` : key);
 
-function textProblem(value: unknown, rule: TextRule): string | undefined {
+/** What is wrong with a text value, if anything. */
+export function textProblem(value: unknown, rule: TextRule): string | undefined {
   if (typeof value !== "string") return "must be a string";
   if (!value.trim()) return "must not be empty";
   if (value.length > rule.max) return `must be at most ${String(rule.max)} characters`;

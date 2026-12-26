@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { health } from "./health";
 import { publicApi } from "./public-api";
+import { privateApi } from "./private-api";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
 
 /** Paths that are never the SPA's. Keep run_worker_first in wrangler.toml in step. */
@@ -20,7 +21,7 @@ async function route(
     return health(env);
   }
 
-  const response = await publicApi(request, env, ctx);
+  const response = (await publicApi(request, env, ctx)) ?? (await privateApi(request, env));
   if (response) return response;
 
   // /assets/ is here because a request for an existing file never gets this
