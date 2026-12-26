@@ -268,6 +268,28 @@ describe("PUT /api/v1/submissions/:id", () => {
     expect((await revisions(id)).map(({ revision_number }) => revision_number)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("allows 20 revisions, also when the edits arrive together", async () => {
+    const token = await signIn(1);
+    const { id } = await created(create(token));
+    for (let revision = 2; revision <= 18; revision++) {
+      expect((await submissionOf(await edit(token, id, manifest()))).revision).toBe(revision);
+    }
+    const answers = await Promise.all([1, 2, 3, 4].map(() => edit(token, id, manifest())));
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 200, 429, 429]);
+    await refused(edit(token, id, manifest("slate", "0.2.0")), 429, "too_many_revisions");
+    await refused(edit(token, id, manifest(), { expected_revision: 20 }), 429, "too_many_revisions");
+    expect((await revisions(id)).map(({ revision_number }) => revision_number)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    );
+    expect(await submissionOf(await send(`${PATH}/${id}`, { token }))).toMatchObject({
+      status: "pending", revision: 20, app: { version: "0.1.0" },
+    });
+    // The cap is per submission, and one that reached it can still be withdrawn.
+    expect((await submissionOf(await withdraw(token, id))).status).toBe("withdrawn");
+    const next = await created(create(token));
+    expect((await submissionOf(await edit(token, next.id, manifest()))).revision).toBe(2);
+  });
+
   it("refuses others, other apps, invalid bodies and finished submissions", async () => {
     const [token, other, admin] = [await signIn(1), await signIn(2), await signIn(3)];
     await addAdmin(3);

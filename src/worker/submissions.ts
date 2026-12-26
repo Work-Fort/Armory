@@ -16,6 +16,7 @@ const BODY_MAX = 64 * 1024;
 const NOTE_MAX = 1000;
 const PENDING_MAX = 5;
 const DAILY_MAX = 10;
+const REVISIONS_MAX = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface SubmissionRow extends AppRow {
@@ -286,6 +287,7 @@ export async function updateSubmission(
 
   const now = new Date();
   const editable = `s.id = ? AND s.submitter_github_id = ? AND s.status = 'pending'
+    AND s.latest_revision < ${String(REVISIONS_MAX)}
     AND s.latest_revision = coalesce(?, s.latest_revision)
     AND (? OR NOT EXISTS (
       SELECT 1 FROM apps WHERE apps.id = s.app_id AND apps.owner_github_id <> s.submitter_github_id))`;
@@ -303,6 +305,11 @@ export async function updateSubmission(
   if (row.status !== "pending") return notPending();
   if (draft.expectedRevision !== null && draft.expectedRevision !== row.revision) {
     return errorResponse(409, "stale_revision", `the latest revision is ${String(row.revision)}`);
+  }
+  if (row.revision >= REVISIONS_MAX) {
+    return errorResponse(
+      429, "too_many_revisions", `a submission can have at most ${String(REVISIONS_MAX)} revisions`,
+    );
   }
   return notOwner();
 }

@@ -49,7 +49,7 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | `POST /api/v1/submissions` | Submits a new app or an update, as revision 1. At most 5 pending, and 10 in 24 hours |
 | `GET /api/v1/submissions/mine?page=&limit=` | The caller's submissions, newest first |
 | `GET /api/v1/submissions/{id}` | One of them |
-| `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision |
+| `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision. At most 20 per submission |
 | `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
 
 - **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
