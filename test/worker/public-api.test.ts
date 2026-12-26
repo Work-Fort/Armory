@@ -37,11 +37,12 @@ interface AppOptions {
   tagline?: string;
   description?: string;
   category?: string;
-  icon?: boolean;
+  /** The extension of the app's icon, if it has one. */
+  icon?: "png" | "webp";
 }
 
 async function addApp(name: string, options: AppOptions = {}) {
-  const { status = "published", icon = false, ...fields } = options;
+  const { status = "published", icon, ...fields } = options;
   const manifest = { ...exampleManifest(name), label: name, ...fields };
   await env.DB.prepare(
     `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
@@ -50,7 +51,7 @@ async function addApp(name: string, options: AppOptions = {}) {
   )
     .bind(
       name, JSON.stringify(manifest), manifest.category, manifest.label, manifest.tagline,
-      manifest.description, icon ? SHA : null, icon ? "png" : null, status, NOW, NOW,
+      manifest.description, icon ? SHA : null, icon ?? null, status, NOW, NOW,
     )
     .run();
   return manifest;
@@ -81,7 +82,7 @@ describe("GET /catalog.json", () => {
 
   it("serves the published apps so that Scope reads all of them", async () => {
     const second = await addApp("b-app");
-    const first = await addApp("a-app", { icon: true });
+    const first = await addApp("a-app", { icon: "png" });
     await addApp("gone", { status: "delisted" });
     const body = await (await get("/catalog.json")).json<{ apps: unknown[] }>();
     expect(body.apps).toEqual([{ ...first, icon_url: `${ORIGIN}/icons/${SHA}.png` }, second]);
@@ -180,7 +181,19 @@ describe("GET /api/v1/apps", () => {
       const response = await get(`/api/v1/apps?${query}`);
       expect(response.status, query).toBe(400);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
+      const [name] = query.split("=");
+      expect(await response.json(), query).toMatchObject({
+        title: "Bad Request", status: 400, code: "invalid_query", errors: [{ location: `query.${name ?? ""}` }],
+      });
     }
+    const all = await get("/api/v1/apps?q=" + "x".repeat(101) + "&category=A&page=0&limit=0");
+    expect((await all.json<{ errors: unknown[] }>()).errors).toEqual([
+      { location: "query.q", message: "must be at most 100 characters" },
+      { location: "query.category", message: "is not a valid category name" },
+      { location: "query.page", message: "must be an integer from 1 to 10000" },
+      { location: "query.limit", message: "must be an integer from 1 to 50" },
+    ]);
     expect((await list(`?q=%20${"x".repeat(100)}%20`)).total).toBe(0);
     expect((await list("?q=&category=&page=&limit=")).limit).toBe(24);
   });
@@ -209,13 +222,14 @@ describe("GET /api/v1/apps", () => {
     const refused = await get("/api/v1/apps?q=b", init, bindings);
     expect(refused.status).toBe(429);
     expect(refused.headers.get("Retry-After")).toBe("60");
+    expect(await refused.json()).toMatchObject({ status: 429, code: "rate_limited" });
     expect((await get("/api/v1/apps?q=b")).status).toBe(200);
   });
 });
 
 describe("GET /api/v1/apps/:id", () => {
   it("returns a published app, with ETag and 304", async () => {
-    const manifest = await addApp("slate", { icon: true });
+    const manifest = await addApp("slate", { icon: "png" });
     const response = await get("/api/v1/apps/slate?x=1");
     expect(response.headers.get("Cache-Control")).toBe(CACHED);
     expect(await response.json()).toEqual({
@@ -262,11 +276,15 @@ describe("GET /api/v1/categories", () => {
 });
 
 describe("GET /icons/:file", () => {
-  it.each(["png", "webp"])("serves the bytes of a %s forever", async (ext) => {
-    const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
-    await env.DB.prepare("INSERT INTO icons VALUES (?, ?, 'text/html', ?, 256, 1, ?)")
-      .bind(SHA, ext, bytes, NOW)
+  const addIcon = (ext: string, bytes = new Uint8Array([1])) =>
+    env.DB.prepare("INSERT INTO icons VALUES (?, ?, 'text/html', ?, ?, 1, ?)")
+      .bind(SHA, ext, bytes, bytes.length, NOW)
       .run();
+
+  it.each(["png", "webp"] as const)("serves the bytes of a %s forever", async (ext) => {
+    const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+    await addIcon(ext, bytes);
+    await addApp("slate", { icon: ext });
     // The second answer comes from the cache.
     for (let i = 0; i < 2; i++) {
       const response = await get(`/icons/${SHA}.${ext}`);
@@ -280,6 +298,34 @@ describe("GET /icons/:file", () => {
   });
 
   it("answers 404 for an unknown icon", async () => {
+    await addApp("slate", { icon: "png" });
     expect((await get(`/icons/${SHA}.png`)).status).toBe(404);
+  });
+
+  it("serves an icon only while a published app uses it", async () => {
+    const status = async () => {
+      const response = await get(`/icons/${SHA}.png`);
+      if (response.status === 404) {
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.json()).toMatchObject({ status: 404, code: "not_found" });
+      }
+      return response.status;
+    };
+    await addIcon("png");
+    expect(await status(), "unused").toBe(404);
+    await addApp("gone", { icon: "png", status: "delisted" });
+    await addApp("other-type", { icon: "webp" });
+    await addApp("no-icon");
+    expect(await status(), "delisted").toBe(404);
+    await env.DB.exec("UPDATE apps SET status = 'published' WHERE id = 'gone'");
+    expect(await status(), "published").toBe(200);
+  });
+
+  it("keeps an icon at the edge for only 60 seconds, so a delist reaches it", async () => {
+    await addIcon("png");
+    await addApp("slate", { icon: "png" });
+    await get(`/icons/${SHA}.png`);
+    const cached = await caches.default.match(`${ORIGIN}/icons/${SHA}.png`);
+    expect(cached?.headers.get("Cache-Control")).toBe(CACHED);
   });
 });

@@ -18,7 +18,7 @@ import {
 } from "@workfort/proto";
 import { edgeCached, revalidate } from "./edge-cache";
 import { APP_NAME, APP_NAME_MAX, CATEGORY, CATEGORY_MAX } from "./manifest";
-import { errorResponse } from "./responses";
+import { errorResponse, methodNotAllowed, notFound } from "./responses";
 
 /** How long a publish or delist takes to be live everywhere. */
 const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
@@ -60,7 +60,7 @@ export async function publicApi(
   const response =
     request.method === "GET" || request.method === "HEAD"
       ? revalidate(request, await handler())
-      : errorResponse(405, "method not allowed", { Allow: "GET, HEAD" });
+      : methodNotAllowed();
   // Copied, because the headers of a cached response are immutable. Never add
   // Access-Control-Allow-Credentials.
   const open = new Response(response.body, response);
@@ -88,11 +88,20 @@ function route(
     return async () =>
       id.length <= APP_NAME_MAX && APP_NAME.test(id)
         ? edgeCached(ctx, `${origin}/api/v1/apps/${id}`, () => appDetail(env, origin, id))
-        : errorResponse(404, "not found");
+        : notFound();
   }
   const [, sha256, ext] = /^\/icons\/([0-9a-f]{64})\.(png|webp)$/.exec(pathname) ?? [];
   if (sha256 !== undefined && ext !== undefined) {
-    return () => edgeCached(ctx, `${origin}/icons/${sha256}.${ext}`, () => icon(env, sha256, ext));
+    return async () => {
+      const key = `${origin}/icons/${sha256}.${ext}`;
+      const response = await edgeCached(ctx, key, () => icon(env, sha256, ext));
+      if (response.status !== 200) return response;
+      // Clients keep an icon forever, but the edge only for as long as the rest,
+      // so that a delisted app's icon stops being served.
+      const lasting = new Response(response.body, response);
+      lasting.headers.set("Cache-Control", ICON_CACHE_CONTROL);
+      return lasting;
+    };
   }
   return undefined;
 }
@@ -179,21 +188,22 @@ async function listApps(
   env: Cloudflare.Env,
   ctx: ExecutionContext,
 ): Promise<Response> {
+  const errors: { location: string; message: string }[] = [];
+  const invalid = (name: string, message: string) => {
+    errors.push({ location: `query.${name}`, message });
+  };
   const q = (params.get("q") ?? "").trim();
-  if (q.length > QUERY_MAX) {
-    return errorResponse(400, `q must be at most ${String(QUERY_MAX)} characters`);
-  }
+  if (q.length > QUERY_MAX) invalid("q", `must be at most ${String(QUERY_MAX)} characters`);
   const category = params.get("category") ?? "";
   if (category && (category.length > CATEGORY_MAX || !CATEGORY.test(category))) {
-    return errorResponse(400, "category is not valid");
+    invalid("category", "is not a valid category name");
   }
   const page = positiveInt(params.get("page"), 1, PAGE_MAX);
-  if (page === undefined) {
-    return errorResponse(400, `page must be an integer from 1 to ${String(PAGE_MAX)}`);
-  }
+  if (page === undefined) invalid("page", `must be an integer from 1 to ${String(PAGE_MAX)}`);
   const limit = positiveInt(params.get("limit"), LIMIT_DEFAULT, LIMIT_MAX);
-  if (limit === undefined) {
-    return errorResponse(400, `limit must be an integer from 1 to ${String(LIMIT_MAX)}`);
+  if (limit === undefined) invalid("limit", `must be an integer from 1 to ${String(LIMIT_MAX)}`);
+  if (errors.length > 0 || page === undefined || limit === undefined) {
+    return errorResponse(400, "invalid_query", "the query parameters are not valid", { errors });
   }
 
   const words = searchWords(q);
@@ -211,7 +221,9 @@ async function listApps(
     // Only requests that reach D1 count, so popular pages never run into it.
     const client = request.headers.get("CF-Connecting-IP") ?? "unknown";
     if (env.SEARCH_RATE_LIMITER && !(await env.SEARCH_RATE_LIMITER.limit({ key: client })).success) {
-      return errorResponse(429, "too many requests", { "Retry-After": "60" });
+      return errorResponse(429, "rate_limited", "too many requests", {
+        headers: { "Retry-After": "60" },
+      });
     }
     return searchApps(env, origin, words, category, page, limit);
   });
@@ -261,7 +273,7 @@ async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promi
   )
     .bind(id)
     .first<ListedAppRow>();
-  if (!row) return errorResponse(404, "not found");
+  if (!row) return notFound();
   return json(GetAppResponseSchema, { app: listedApp(row, origin) });
 }
 
@@ -272,16 +284,21 @@ async function categories(env: Cloudflare.Env): Promise<Response> {
   return json(ListCategoriesResponseSchema, { categories: results });
 }
 
+/** An icon is public only while a published app uses it, so none is served before its review. */
 async function icon(env: Cloudflare.Env, sha256: string, ext: string): Promise<Response> {
   // D1 returns a BLOB as a list of numbers.
-  const bytes = await env.DB.prepare("SELECT bytes FROM icons WHERE sha256 = ? AND ext = ?")
+  const bytes = await env.DB.prepare(
+    `SELECT bytes FROM icons WHERE sha256 = ? AND ext = ? AND EXISTS (
+       SELECT 1 FROM apps
+       WHERE icon_sha256 = icons.sha256 AND icon_ext = icons.ext AND status = 'published')`,
+  )
     .bind(sha256, ext)
     .first<number[]>("bytes");
-  if (!bytes) return errorResponse(404, "not found");
+  if (!bytes) return notFound();
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": `image/${ext}`,
-      "Cache-Control": ICON_CACHE_CONTROL,
+      "Cache-Control": CACHE_CONTROL,
       ETag: `"${sha256}"`,
     },
   });

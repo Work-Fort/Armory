@@ -10,6 +10,7 @@ import {
 } from "@workfort/proto";
 import { describe, expect, it } from "vitest";
 import { MANIFEST_KEYS, RESERVED_NAMES, validateManifest } from "../../src/worker/manifest";
+import { manifestProblem } from "../../src/worker/responses";
 import { DIGEST, exampleManifest } from "../fixtures/example-app";
 import { parseCatalog } from "../fixtures/scope-catalog";
 
@@ -110,6 +111,17 @@ const REFUSED = [
   image(`ghcr.io/org/app:0.1.0\u0000@${DIGEST}`),
   image(`https://ghcr.io/org/app:0.1.0@${DIGEST}`),
   image(`ghcr.io/Org/app:0.1.0@${DIGEST}`),
+  // The cases of Scope 696679e8: each one ends in a valid digest
+  image(`:1.0@${DIGEST}`),
+  image(`@${DIGEST}`),
+  image(DIGEST),
+  image(`ghcr.io/:1.0@${DIGEST}`),
+  image(`ghcr.io/org/app:bad!tag@${DIGEST}`),
+  image(`ghcr.io/org/app:-1@${DIGEST}`),
+  image(`ghcr.io/org/app:@${DIGEST}`),
+  image(`ghcr.io/org/app:${"1".repeat(129)}@${DIGEST}`),
+  image(`ghcr.io/org/app:1.0@${DIGEST}@${DIGEST}`),
+  image(`ghcr.io/org/app@${DIGEST}:1.0@${DIGEST}`),
   // Container
   app("container", undefined), app("container", []),
   container("platforms", undefined), container("platforms", []), container("platforms", "linux/amd64"),
@@ -262,5 +274,37 @@ describe("validateManifest", () => {
 
   it.each([null, undefined, [], "x", 1])("refuses %j as a manifest", (manifest) => {
     expect(errorPaths(manifest)).toEqual([""]);
+  });
+});
+
+describe("manifestProblem", () => {
+  const problemOf = async (manifest: unknown, prefix?: string) => {
+    const result = validateManifest(manifest);
+    if (result.ok) throw new Error("the manifest is valid");
+    const response = manifestProblem(result.errors, prefix);
+    expect(response.status).toBe(422);
+    expect(response.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
+    return response.json();
+  };
+
+  it("points at each invalid field", async () => {
+    expect(await problemOf(withValue("container.port", 0))).toEqual({
+      title: "Unprocessable Content",
+      status: 422,
+      detail: "the app manifest is not valid",
+      code: "invalid_manifest",
+      errors: [{ location: "body.app.container.port", message: "must be an integer from 1 to 65535" }],
+    });
+    expect(await problemOf(withValue("container.volumes.0.kind", "x"), "body.manifest")).toMatchObject({
+      errors: [{ location: "body.manifest.container.volumes[0].kind" }],
+    });
+  });
+
+  it("leaves out the location of an error in the manifest itself", async () => {
+    expect(await problemOf(withValue("extra", 1))).toMatchObject({
+      errors: [{ message: 'the manifest has an unknown key "extra"' }],
+    });
+    expect(await problemOf(null)).toHaveProperty("errors", [{ message: "the manifest must be an object" }]);
+    expect(await problemOf(withValue("extra", 1))).not.toHaveProperty("errors[0].location");
   });
 });
