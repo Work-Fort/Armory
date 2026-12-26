@@ -32,3 +32,10 @@ database_name = "armory"
 # CLOUDFLARE_D1_DATABASE_ID.
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Flood guard on GET /api/v1/apps, per client IP and Cloudflare location. Only
+# requests that miss the cache count.
+[[env.production.ratelimits]]
+name = "SEARCH_RATE_LIMITER"
+namespace_id = "1001" # any number that no other limiter of the account uses
+simple = { limit = 120, period = 60 }

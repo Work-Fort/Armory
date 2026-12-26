@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 
 const ALLOWED = new Set([
+  "(Apache-2.0 AND BSD-3-Clause)",
   "0BSD",
   "Apache-2.0",
   "BlueOak-1.0.0",

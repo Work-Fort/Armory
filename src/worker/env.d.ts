@@ -9,5 +9,7 @@ declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
     ASSETS: Fetcher;
+    /** Flood guard on app search. Only bound in production. */
+    SEARCH_RATE_LIMITER?: RateLimit;
   }
 }
