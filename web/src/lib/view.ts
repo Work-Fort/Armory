@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { ApiError, errorText } from "./api";
+import { rememberReturn, session } from "./session";
+
+/** A page or a part of one. It renders into the page itself, so the theme's styles apply. */
+export abstract class View<State extends object> extends LitElement {
+  protected abstract state: State;
+  /** Ends the requests of a page that is no longer shown. */
+  private readonly gone = new AbortController();
+
+  protected override createRenderRoot(): HTMLElement {
+    return this;
+  }
+
+  protected get signal(): AbortSignal {
+    return this.gone.signal;
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.gone.abort();
+  }
+
+  protected set(change: Partial<State>): void {
+    Object.assign(this.state, change);
+    this.requestUpdate();
+  }
+
+  /** Runs `work` unless the page is gone, and gives an error to `failed`. */
+  protected async attempt(work: () => Promise<void>, failed: (message: string, error: unknown) => void): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      if (this.signal.aborted) return;
+      // The session ended meanwhile: the header and the page must show it.
+      if (error instanceof ApiError && error.status === 401) void session.refresh();
+      failed(errorText(error), error);
+    }
+  }
+}
+
+export const loading = (what: string) => html`<div class="loading"><void-spinner label=${`Loading ${what}`}></void-spinner></div>`;
+
+export const failure = (message: string, retry?: () => void) => html`
+  <void-alert color="error">
+    <void-alert-description>${message}</void-alert-description>
+    ${retry ? html`<void-alert-actions><void-button @click=${retry}>Try again</void-button></void-alert-actions>` : nothing}
+  </void-alert>`;
+
+export const empty = (title: string, text: string, action: TemplateResult | typeof nothing = nothing) => html`
+  <void-empty bordered>
+    <h2 class="empty-title">${title}</h2>
+    <p>${text}</p>
+    ${action === nothing ? nothing : html`<void-actions>${action}</void-actions>`}
+  </void-empty>`;
+
+const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function date(value: string | undefined, { time = false } = {}) {
+  const parsed = new Date(value ?? "");
+  if (Number.isNaN(parsed.getTime())) return html`<span>–</span>`;
+  return html`<time datetime=${parsed.toISOString()}>${(time ? DATE_TIME : DATE).format(parsed)}</time>`;
+}
+
+/** An app's icon, or the built-in one. Only icons that Armory hosts are ever loaded. */
+export function appIcon(url: string | undefined, size: "sm" | "lg" = "sm") {
+  const path = iconPath(url);
+  return path === undefined
+    ? html`<span class="app-icon" data-size=${size} data-generic aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm-8 4.5 8 4.5m0 0 8-4.5M12 12v9" />
+        </svg>
+      </span>`
+    : html`<img class="app-icon" data-size=${size} src=${path} alt="" loading="lazy" decoding="async" />`;
+}
+
+export const iconPath = (url: string | undefined) => /\/icons\/[0-9a-f]{64}\.(?:png|webp)$/.exec(url ?? "")?.[0];
+
+/** A link that a publisher chose. Anything but https:// stays text. */
+export const outsideLink = (url: string, text: string) =>
+  /^https:\/\//.test(url) ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${text}</a>` : html`${text}`;
+
+export const pager = (list: { total: number; page: number; limit: number }, go: (page: number) => void) =>
+  list.total > list.limit
+    ? html`<void-pagination
+        total-items=${list.total}
+        page-size=${list.limit}
+        .value=${list.page}
+        @void-change=${(event: CustomEvent<{ value: number }>) => {
+          go(event.detail.value);
+        }}
+      ></void-pagination>`
+    : nothing;
+
+export const statusBadge = (status: string) => {
+  const color = { pending: "info", approved: "success", rejected: "error" }[status] ?? "default";
+  return html`<void-badge size="sm" color=${color}>${status}</void-badge>`;
+};
+
+export const signInButton = () => html`
+  <void-button variant="filled"><a href="/auth/github" @click=${rememberReturn}>Sign in with GitHub</a></void-button>`;
+
+/** What to show instead of a page that needs a publisher. Undefined if the user may publish. */
+export function publisherGate(purpose: string): TemplateResult | undefined {
+  if (!session.known) return loading("your account");
+  if (!session.user) return empty("Sign in first", purpose, signInButton());
+  if (session.user.isBlocked) {
+    return html`<void-alert color="error" data-blocked>
+      <void-alert-title>This account may not publish</void-alert-title>
+      <void-alert-description>
+        An Armory admin blocked ${session.user.githubLogin} from publishing. You can still browse and install apps.
+      </void-alert-description>
+    </void-alert>`;
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the type of the event
+export const detailOf = <Detail>(event: Event) => (event as CustomEvent<Detail>).detail;
+/** The new text of a void-input, void-textarea or void-select. */
+export const valueOf = (event: Event) => detailOf<{ value: string }>(event).value;
+
+/** A button that copies text and says so. */
+export class CopyButton extends View<{ result: "" | "Copied" | "Copy failed" }> {
+  static override properties = { text: { attribute: false }, label: {} };
+  declare text: string;
+  declare label: string;
+  protected state: { result: "" | "Copied" | "Copy failed" } = { result: "" };
+
+  protected override render() {
+    return html`<void-button size="sm" @click=${() => void this.copy()}>
+      <span aria-live="polite">${this.state.result || this.label}</span>
+    </void-button>`;
+  }
+
+  private async copy(): Promise<void> {
+    let result: "Copied" | "Copy failed" = "Copied";
+    try {
+      await navigator.clipboard.writeText(this.text);
+    } catch {
+      result = "Copy failed";
+    }
+    this.set({ result });
+    setTimeout(() => {
+      this.set({ result: "" });
+    }, 2000);
+  }
+}
+customElements.define("armory-copy", CopyButton);

@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Apache-2.0
+// The pages with a fake server. The void-* elements are not loaded, so these
+// look at what the pages give them.
+import { create } from "@bufbuild/protobuf";
+import { CatalogAppSchema, toWireJson, UserProfileSchema } from "@workfort/proto";
+import { beforeEach, expect, it, vi } from "vitest";
+import { session } from "../../web/src/lib/session";
+import { DELIST_NOTICE } from "../../web/src/pages/admin";
+import "../../web/src/pages/catalog";
+import "../../web/src/pages/detail";
+import "../../web/src/pages/submit";
+import { exampleManifest } from "../fixtures/example-app";
+import { exampleApp, find, serve, show, type } from "./setup";
+
+const HTML = "<img src=x onerror=alert(1)>";
+const listed = (change = {}) => ({ app: { ...exampleManifest(), ...change }, owner_login: "me", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" });
+
+const signIn = (isAdmin = false, isBlocked = false) => {
+  session.known = true;
+  session.user = create(UserProfileSchema, { githubUserId: 7n, githubLogin: "me", isAdmin, isBlocked });
+};
+beforeEach(() => { signIn(); });
+
+it("searches on the server and keeps the search in the URL", async () => {
+  history.replaceState(null, "", "/?category=media&page=2");
+  const calls = serve(({ path }) => [200, path.includes("categories")
+    ? { categories: [{ name: "media", count: 1200 }] }
+    : { items: [listed({ label: HTML, icon_url: "https://elsewhere.example/icon.png" })], total: 1200, page: 2, limit: 24 }]);
+  const page = show("armory-catalog");
+  const pagination = await find(page, "void-pagination");
+  const lists = () => calls.map(({ path }) => path).filter((path) => path.startsWith("/api/v1/apps"));
+  expect(lists()).toEqual(["/api/v1/apps?category=media&page=2&limit=24"]);
+  expect(pagination.getAttribute("total-items")).toBe("1200");
+
+  // Publishers' text stays text, and only Armory's icons are loaded.
+  expect(page.querySelector("img")).toBeNull();
+  expect(page.querySelector("void-card-title")?.textContent).toBe(HTML);
+
+  type(await find(page, "void-input"), "two words");
+  await vi.waitFor(() => { expect(location.search).toBe("?q=two+words&category=media"); });
+  expect(lists().at(-1)).toBe("/api/v1/apps?q=two+words&category=media&page=1&limit=24");
+  pagination.dispatchEvent(new CustomEvent("void-change", { detail: { value: 3 } }));
+  expect(location.search).toBe("?q=two+words&category=media&page=3");
+});
+
+it("tells an empty catalog from a search without matches", async () => {
+  serve(({ path }) => [200, path.includes("categories") ? { categories: [] } : { items: [], total: 0, page: 1, limit: 24 }]);
+  expect((await find(show("armory-catalog"), ".empty-title")).textContent).toBe("No apps yet");
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/?q=x");
+  expect((await find(show("armory-catalog"), ".empty-title")).textContent).toBe("No apps match");
+});
+
+it("masks generated secrets until they are shown", async () => {
+  const panel = show("armory-install", { app: exampleApp() });
+  await vi.waitFor(() => { expect(panel.querySelector("[data-env-file]")?.textContent).toContain("SIGNING_KEY=••••"); });
+  const input = await find(panel, "[data-env=SIGNING_KEY]");
+  const secret = (input as HTMLInputElement).value;
+  expect(secret).toMatch(/^[0-9a-f]{64}$/);
+  expect(input.getAttribute("type")).toBe("password");
+  expect(panel.innerHTML).not.toContain(secret);
+  expect(panel.innerHTML).not.toContain("workfort://");
+  (await find(panel, "[aria-label='Show SIGNING_KEY']")).click();
+  await vi.waitFor(() => { expect(input.getAttribute("type")).toBe("text"); });
+});
+
+it("sends nothing while the manifest has problems", async () => {
+  const calls = serve(() => [500]);
+  const page = show("armory-submit");
+  (await find(page, "form")).dispatchEvent(new Event("submit", { cancelable: true }));
+  expect((await find(page, "[data-problems]")).textContent).toContain("container.image");
+  expect(calls).toEqual([]);
+});
+
+it("edits the revision it opened, and offers the latest one after a conflict", async () => {
+  history.replaceState(null, "", "/submit?edit=sub_1");
+  let revision = 2;
+  const calls = serve(({ method }) => method === "PUT"
+    ? [409, { title: "Conflict", status: 409, code: "stale_revision", detail: "the latest revision is 3" }]
+    : [200, { submission: { id: "sub_1", status: "pending", revision, app: exampleManifest() } }]);
+  const page = show("armory-submit");
+  const form = await find(page, "form");
+  expect(page.textContent).toContain("Save revision 3");
+  revision = 3;
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  const reload = await find(page, "[data-save-error] void-button");
+  expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { app: exampleManifest(), expected_revision: 2 } });
+  reload.click();
+  await vi.waitFor(() => { expect(page.textContent).toContain("Save revision 4"); });
+});
+
+it("keeps blocked publishers out of the editor", async () => {
+  signIn(false, true);
+  const page = show("armory-submit");
+  await find(page, "[data-blocked]");
+  expect(page.querySelector("form")).toBeNull();
+});
+
+const reviewed = (revision: number, tagline: string) => ({
+  review: {
+    submission: { id: "sub_1", status: "pending", revision, app: { ...exampleManifest(), tagline }, submitter_github_id: "7", submitter_github_login: "me" },
+    published_app: toWireJson(CatalogAppSchema, exampleApp()),
+    warnings: [{ code: "registry_owner_mismatch", message: "The image belongs to example-org" }, { code: "env_changed", message: "container.env: added X" }],
+  },
+});
+
+it("approves only the revision on the page, and shows the newer one after a conflict", async () => {
+  let current = reviewed(1, "First");
+  const calls = serve(({ method, body }) => {
+    if (method === "GET") return [200, current];
+    return (body as { revision: number }).revision === current.review.submission.revision
+      ? [200, { submission: current.review.submission }]
+      : [409, { title: "Conflict", status: 409, code: "stale_revision", detail: "the latest revision is 2" }];
+  });
+  const page = show("armory-review", { submission: "sub_1" });
+  const approve = await find(page, "[data-approve]");
+  expect(page.querySelector("[data-warning=registry_owner_mismatch]")?.textContent).toContain("belongs to example-org");
+  const row = page.querySelector("[data-field=tagline]");
+  expect(row?.getAttribute("data-change")).toBe("changed");
+  expect(row?.querySelector(".diff-before")?.textContent).toContain(exampleManifest().tagline);
+
+  current = reviewed(2, HTML);
+  approve.click();
+  expect((await find(page, "[data-notice]")).textContent).toContain("Revision 1 was not approved. This page now shows revision 2");
+  expect(calls.filter(({ method }) => method === "POST")).toEqual([
+    { method: "POST", path: "/api/v1/admin/submissions/sub_1/approve", body: { revision: 1 } },
+  ]);
+  expect(page.querySelector("[data-field=tagline] .diff-after")?.textContent).toContain(HTML);
+  expect(page.querySelector("img")).toBeNull();
+
+  approve.click();
+  await vi.waitFor(() => { expect(calls.at(-2)?.body).toEqual({ revision: 2 }); });
+  await vi.waitFor(() => { expect(page.querySelector("[data-notice]")?.textContent).toContain("Revision 2 is published"); });
+});
+
+it.each([true, false])("shows the controls for admins only to configured ones (%s)", async (bootstrap) => {
+  signIn(true);
+  serve(() => [200, { items: [{ github_user_id: "7", is_bootstrap: bootstrap }, { github_user_id: "8", github_login: "other" }], total: 2, page: 1, limit: 25 }]);
+  const page = show("armory-admins");
+  await find(page, "table");
+  expect(page.querySelector("[data-add-admin]") !== null).toBe(bootstrap);
+  expect(page.querySelector("[data-remove]") !== null).toBe(bootstrap);
+  expect(page.querySelector("[data-read-only]") !== null).toBe(!bootstrap);
+});
+
+it("says what delisting does not do, and needs a reason", async () => {
+  signIn(true);
+  const calls = serve(({ method }) => method === "GET" ? [200, { items: [listed()], total: 1, page: 1, limit: 25 }] : [204]);
+  const page = show("armory-published");
+  (await find(page, "[data-delist]")).click();
+  await vi.waitFor(() => { expect(page.querySelector("void-dialog")?.textContent).toContain(DELIST_NOTICE); });
+  expect(DELIST_NOTICE).toBe("Delisting hides this app from the catalog only. Copies already installed in forts keep running, and Scope does not warn about delisted apps yet.");
+  const confirm = await find(page, "[data-confirm]");
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  type(await find(page, "[data-reason]"), "Broken");
+  await vi.waitFor(() => { expect(confirm.hasAttribute("disabled")).toBe(false); });
+  confirm.click();
+  await find(page, "[data-done]");
+  expect(calls.at(-1)).toEqual({ method: "POST", path: "/api/v1/admin/apps/example-app/delist", body: { reason: "Broken" } });
+  expect(page.querySelector("[data-delist]")).toBeNull();
+});
