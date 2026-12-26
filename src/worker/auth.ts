@@ -127,7 +127,8 @@ function userOf(profile: Record<string, unknown> | undefined): { id: number; log
 /**
  * The user in the fields github_user_id and github_login, or the response that
  * refuses the request. GitHub must know the ID by that login, so a mistyped ID
- * can't give rights to a stranger or block one.
+ * can't give rights to a stranger or block one. Organizations have an ID and a
+ * login too, but can't sign in.
  */
 export async function namedUser(
   env: Cloudflare.Env,
@@ -150,9 +151,12 @@ export async function namedUser(
   if (status === 404) return errorResponse(409, "login_mismatch", `GitHub has no user with the ID ${String(id)}`);
   const user = userOf(json);
   if (user?.id !== id) return errorResponse(502, "github_error", "GitHub did not confirm the user: try again later");
-  return user.login.toLowerCase() === login.toLowerCase()
+  if (user.login.toLowerCase() !== login.toLowerCase()) {
+    return errorResponse(409, "login_mismatch", `the GitHub user with the ID ${String(id)} is ${user.login}`);
+  }
+  return json?.type === "User"
     ? user
-    : errorResponse(409, "login_mismatch", `the GitHub user with the ID ${String(id)} is ${user.login}`);
+    : errorResponse(409, "not_a_user", `${user.login} is not a user on GitHub, such as an organization`);
 }
 
 async function githubJson(

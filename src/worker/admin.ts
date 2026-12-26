@@ -57,6 +57,12 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
 const done = () => new Response(null, { status: 204 });
 const configuredAdmin = (detail: string) => errorResponse(409, "bootstrap_admin", detail);
 
+/** Refuses admins from the table, so that a stolen account of theirs can't make more admins. */
+const refuseUnlessConfigured = (env: Cloudflare.Env, admin: User) =>
+  bootstrapAdmins(env).includes(admin.id)
+    ? undefined
+    : errorResponse(403, "not_bootstrap_admin", "only admins from the configuration may add or remove admins");
+
 /** One page of a list. `body` writes the response from its rows. */
 async function listPage(
   request: Request,
@@ -117,6 +123,8 @@ const listAdmins = (request: Request, env: Cloudflare.Env) =>
 
 /** POST /api/v1/admin/admins */
 async function addAdmin(request: Request, env: Cloudflare.Env, admin: User): Promise<Response> {
+  const refused = refuseUnlessConfigured(env, admin);
+  if (refused) return refused;
   const fields = await Fields.read(request, ["github_user_id", "github_login"]);
   if (fields instanceof Response) return fields;
   const user = await namedUser(env, fields);
@@ -153,6 +161,8 @@ async function addAdmin(request: Request, env: Cloudflare.Env, admin: User): Pro
 
 /** DELETE /api/v1/admin/admins/{github_user_id} */
 async function removeAdmin(env: Cloudflare.Env, admin: User, id: number): Promise<Response> {
+  const refused = refuseUnlessConfigured(env, admin);
+  if (refused) return refused;
   if (bootstrapAdmins(env).includes(id)) return configuredAdmin("only the configuration can remove this admin");
   return removeUser(env, admin, id, "remove_admin", "admins", "json_object('github_login', github_login)");
 }
@@ -186,7 +196,7 @@ const listBlocked = (request: Request, env: Cloudflare.Env) =>
       }),
   );
 
-/** POST /api/v1/admin/blocked-publishers */
+/** POST /api/v1/admin/blocked-publishers. Nobody is both blocked and an admin, or they could lift their own block. */
 async function blockPublisher(request: Request, env: Cloudflare.Env, admin: User): Promise<Response> {
   const fields = await Fields.read(request, ["github_user_id", "github_login", "reason"]);
   if (fields instanceof Response) return fields;
@@ -196,15 +206,16 @@ async function blockPublisher(request: Request, env: Cloudflare.Env, admin: User
   if (bootstrapAdmins(env).includes(user.id)) return configuredAdmin("an admin from the configuration can't be blocked");
 
   const now = new Date().toISOString();
-  const { done: blocked } = await audited(
+  const { done: blocked, row } = await audited(
     env, admin, now,
     {
       action: "block_publisher",
       targetType: "user",
       targetId: String(user.id),
       details: { github_login: user.login, reason },
-      when: "WHERE NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE github_user_id = ?)",
-      values: [user.id],
+      when: `WHERE NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE github_user_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM admins WHERE github_user_id = ?)`,
+      values: [user.id, user.id],
     },
     (auditId) => [
       env.DB.prepare(
@@ -212,9 +223,12 @@ async function blockPublisher(request: Request, env: Cloudflare.Env, admin: User
          SELECT ?, ?, ?, ?, ? WHERE ${AUDITED}`,
       ).bind(user.id, user.login, reason, admin.id, now, auditId),
     ],
-    env.DB.prepare("SELECT 1"),
+    env.DB.prepare("SELECT EXISTS (SELECT 1 FROM admins WHERE github_user_id = ?) AS is_admin").bind(user.id),
   );
-  return blocked ? done() : errorResponse(409, "already_blocked", "this user is already blocked");
+  if (blocked) return done();
+  return (row as { is_admin: number }).is_admin
+    ? errorResponse(409, "is_admin", "this user is an admin: remove them as admin first")
+    : errorResponse(409, "already_blocked", "this user is already blocked");
 }
 
 /** DELETE /api/v1/admin/blocked-publishers/{github_user_id} */

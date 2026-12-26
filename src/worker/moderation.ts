@@ -222,7 +222,11 @@ export async function rejectSubmission(
   return done && row ? submissionResponse(request, row) : refusal(row as DecidedRow | undefined, revision);
 }
 
-/** POST /api/v1/admin/apps/{id}/delist: the name stays with the owner. */
+/**
+ * POST /api/v1/admin/apps/{id}/delist: the name stays with the owner. A pending
+ * submission is rejected, because an admin who opened it before the delisting
+ * could approve it without seeing the warning.
+ */
 export async function delistApp(
   request: Request,
   env: Cloudflare.Env,
@@ -243,6 +247,7 @@ export async function delistApp(
       targetType: "app",
       targetId: id,
       details: { reason },
+      storedDetails: `json_object('rejected_submissions', ${pendingIds("p.app_id = apps.id")})`,
       when: "FROM apps WHERE id = ? AND status = 'published'",
       values: [id],
     },
@@ -250,6 +255,11 @@ export async function delistApp(
       env.DB.prepare(
         `UPDATE apps SET status = 'delisted', delist_reason = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
       ).bind(reason, now, id, auditId),
+      env.DB.prepare(
+        `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+           review_note = 'The app was delisted.', updated_at = ?
+         WHERE app_id = ? AND status = 'pending' AND ${AUDITED}`,
+      ).bind(admin.id, now, now, id, auditId),
       bumpCatalog(env, now, auditId),
     ],
     env.DB.prepare("SELECT id FROM apps WHERE id = ?").bind(id),
@@ -265,9 +275,8 @@ export async function transferApp(
   admin: User,
   id: string,
 ): Promise<Response> {
-  const fields = await Fields.read(request, ["github_user_id", "github_login", "reason"]);
+  const fields = await Fields.read(request, ["github_user_id", "github_login"]);
   if (fields instanceof Response) return fields;
-  const reason = fields.optionalText("reason", REASON);
   const owner = await namedUser(env, fields);
   if (owner instanceof Response) return owner;
 
@@ -278,7 +287,7 @@ export async function transferApp(
       action: "transfer_owner",
       targetType: "app",
       targetId: id,
-      details: { reason, to_github_id: String(owner.id), to_github_login: owner.login },
+      details: { to_github_id: String(owner.id), to_github_login: owner.login },
       storedDetails: `json_object('from_github_id', CAST(a.owner_github_id AS TEXT),
         'from_github_login', a.owner_github_login,
         'rejected_submissions', ${pendingIds("p.app_id = a.id AND p.submitter_github_id = a.owner_github_id")})`,

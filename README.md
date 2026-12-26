@@ -67,15 +67,15 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `GET submissions?status=&page=&limit=` | The review queue: `pending` (default), `approved` or `rejected` |
 | `GET submissions/{id}` | One submission, with the published app and warnings |
 | `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending |
-| `POST apps/{id}/delist` | Takes an app out of the catalog. Its name stays with its owner |
-| `POST apps/{id}/transfer-owner` | Gives an app to another publisher |
-| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Those in `ADMIN_GITHUB_IDS` can't be removed |
-| `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish |
+| `POST apps/{id}/delist` | Takes an app out of the catalog and rejects its pending submissions. Its name stays with its owner |
+| `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
+| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Only those in `ADMIN_GITHUB_IDS` may add or remove admins, and they can't be removed |
+| `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish. An admin can't be blocked: remove them as admin first |
 | `GET audit-log?page=&limit=` | Every admin action, newest first |
 
 - **Every change** goes through `audited` in `src/worker/audit.ts`. It writes the audit entry and the change in one transaction, and neither without the other.
 - **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`.
-- **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused.
+- **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused. So is an organization, because it can't sign in.
 
 ## Local sign-in
 

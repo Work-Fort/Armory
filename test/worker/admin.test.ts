@@ -30,7 +30,8 @@ interface AuditEntry {
 }
 
 /** GitHub's users, by ID. Any other outgoing request fails the test. */
-const GITHUB: Record<string, string> = { 1: "alice", 2: "bob", 3: "Carol", 100: "root" };
+const GITHUB: Record<string, string> = { 1: "alice", 2: "bob", 3: "Carol", 100: "root", 5: "example-org" };
+const ORGANIZATION = "5";
 let github: { mock: { calls: Parameters<typeof fetch>[] } };
 let root: string;
 
@@ -40,7 +41,7 @@ beforeEach(async () => {
     if (id === undefined) return Promise.reject(new Error("unexpected request"));
     const login = GITHUB[id];
     return Promise.resolve(
-      login === undefined ? new Response("{}", { status: 404 }) : Response.json({ id: Number(id), login }),
+      login === undefined ? new Response("{}", { status: 404 }) : Response.json({ id: Number(id), login, type: id === ORGANIZATION ? "Organization" : "User" }),
     );
   });
   root = await signIn(ROOT, "root");
@@ -383,6 +384,28 @@ describe("delisting", () => {
   });
 });
 
+describe("delisting an app with pending submissions", () => {
+  it("rejects them, so none can be approved without the warning", async () => {
+    const [alice, carol] = [await signIn(1), await signIn(3)];
+    await publish(alice);
+    const update = await submit(alice, manifest("slate", "0.2.0"));
+    const other = await submit(alice, manifest("other"));
+    // As if it had been sent together with the first one.
+    const { id } = await submit(carol, manifest("third"));
+    await env.DB.prepare("UPDATE submissions SET app_id = 'slate' WHERE id = ?").bind(id).run();
+
+    await empty(post("/apps/slate/delist", { reason: "Mines coins" }));
+    for (const rejected of [update.id, id]) {
+      expect(await statusOf(rejected)).toEqual({ status: "rejected", review_note: "The app was delisted.", by: ROOT });
+      await refused(approve(rejected), 409, "not_pending");
+    }
+    expect(await statusOf(other.id)).toMatchObject({ status: "pending" });
+    expect(await app()).toMatchObject({ status: "delisted" });
+    const rejected = (await log())[0]?.details.rejected_submissions as string[];
+    expect(rejected.sort()).toEqual([update.id, id].sort());
+  });
+});
+
 describe("transferring an app", () => {
   const transfer = (json: object, id = "slate") => post(`/apps/${id}/transfer-owner`, json);
   const BOB = { github_user_id: "2", github_login: "BOB" };
@@ -392,7 +415,7 @@ describe("transferring an app", () => {
     await publish(alice);
     const { id } = await submit(alice, manifest("slate", "0.2.0"));
     const other = await submit(alice, manifest("other"));
-    await empty(transfer({ ...BOB, reason: "Sold" }));
+    await empty(transfer(BOB));
     expect(await app()).toMatchObject({ owner_github_id: 2, owner_github_login: "bob" });
     expect(await statusOf(id)).toEqual({
       status: "rejected", review_note: "The app was transferred to another owner.", by: ROOT,
@@ -401,7 +424,7 @@ describe("transferring an app", () => {
     expect((await log())[0]).toMatchObject({
       action: "transfer_owner", target_type: "app", target_id: "slate",
       details: {
-        reason: "Sold", from_github_id: "1", from_github_login: "alice", to_github_id: "2", to_github_login: "bob",
+        from_github_id: "1", from_github_login: "alice", to_github_id: "2", to_github_login: "bob",
         rejected_submissions: [id],
       },
     });
@@ -415,6 +438,9 @@ describe("transferring an app", () => {
     await refused(transfer({ github_user_id: 2, github_login: "alice" }), 409, "login_mismatch");
     await refused(transfer({ github_user_id: 1, github_login: "alice" }), 409, "already_owner");
     await refused(transfer(BOB, "unknown"), 404, "not_found");
+    await refused(transfer({ github_user_id: ORGANIZATION, github_login: "example-org" }), 409, "not_a_user");
+    // Not in Proto.
+    await refused(transfer({ ...BOB, reason: "Sold" }), 422, "invalid_request");
     await block(2);
     await refused(transfer(BOB), 409, "blocked");
     expect(await app()).toMatchObject({ owner_github_id: 1 });
@@ -432,6 +458,7 @@ describe("the check of a user's ID and login", () => {
     const problem = await refused(post(path, user(2, "alice", path)), 409, "login_mismatch");
     expect(problem.detail).toContain("bob");
     await refused(post(path, user(404, "alice", path)), 409, "login_mismatch");
+    await refused(post(path, user(ORGANIZATION, "example-org", path)), 409, "not_a_user");
     const invalid = await refused(post(path, user(1.5, "", path)), 422, "invalid_request");
     expect(invalid.errors?.map(({ location }) => location)).toEqual(["body.github_user_id", "body.github_login"]);
     for (const id of [0, -1, "1/../2", "01", null]) await refused(post(path, user(id, "a", path)), 422, "invalid_request");
@@ -487,6 +514,17 @@ describe("admins", () => {
     ]);
   });
 
+  it("lets only those from the configuration add and remove them", async () => {
+    const carol = await signIn(3, "Carol");
+    await empty(post("/admins", CAROL));
+    await addAdmin(1);
+    const bob = { github_user_id: "2", github_login: "bob" };
+    await refused(post("/admins", bob, carol), 403, "not_bootstrap_admin");
+    for (const id of [1, 3, ROOT]) await refused(remove(`/admins/${String(id)}`, carol), 403, "not_bootstrap_admin");
+    expect(await read("/admins", carol)).toMatchObject({ total: 3 });
+    expect(await log()).toHaveLength(1);
+  });
+
   it("can't change those from the configuration, or add a blocked user", async () => {
     await refused(remove(`/admins/${String(ROOT)}`), 409, "bootstrap_admin");
     await refused(post("/admins", { github_user_id: ROOT, github_login: "root" }), 409, "bootstrap_admin");
@@ -526,11 +564,21 @@ describe("blocked publishers", () => {
     ]);
   });
 
-  it("never include an admin from the configuration", async () => {
+  it("never include an admin, who could lift their own block", async () => {
+    const CAROL = { github_user_id: "3", github_login: "carol" };
+    await addAdmin(3);
+    const problem = await refused(post("/blocked-publishers", { ...CAROL, reason: "x" }), 409, "is_admin");
+    expect(problem.detail).toContain("remove them as admin first");
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM blocked_publishers").first("n")).toBe(0);
     await refused(
       post("/blocked-publishers", { github_user_id: ROOT, github_login: "root", reason: "x" }), 409, "bootstrap_admin",
     );
     expect(await log()).toEqual([]);
+
+    await empty(remove("/admins/3"));
+    await empty(post("/blocked-publishers", { ...CAROL, reason: "x" }));
+    // And a blocked user never becomes an admin.
+    await refused(post("/admins", CAROL), 409, "blocked");
   });
 });
 
