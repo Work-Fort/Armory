@@ -20,6 +20,16 @@ For hot reload of the web app, run `mise exec -- vite web` next to `mise run dev
 - **Migrations** are append-only: add `migrations/000N_<name>.sql`, never edit one that has been released.
 - **Dependencies** need a permissive license. `mise run lint:licenses` checks the whole tree.
 
+## Web app
+
+`web/src/` is a single-page app of Lit elements that render into the page itself, with `@voidable/ui` and `@voidable/theme`. `app.ts` picks the page for the path: `/`, `/apps/{id}`, `/submit`, `/my-submissions` and `/admin/...`.
+
+- **Publishers' text** is only ever a Lit text binding. Never use `unsafeHTML`, `innerHTML` or a Markdown renderer for it, and show links through `outsideLink` and icons through `appIcon`.
+- **Validation** in the browser is the server's own `validateManifest`, so there are no second rules to keep in step.
+- **Compose files** (`lib/compose.ts`) follow the conventions of Scope's App Store. Secrets are generated in the browser and never sent.
+- **The review page** (`lib/diff.ts`) compares every field of two manifests, also ones a later contract adds.
+- **Tests** in `test/web/` run in happy-dom with a fake server.
+
 ## Public API
 
 Needs no sign-in, can be read from any origin and returns published apps only. The bodies are the `workfort.armory.v1` types of [`@workfort/proto`](https://github.com/Work-Fort/Proto).

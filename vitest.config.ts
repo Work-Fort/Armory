@@ -8,6 +8,14 @@ export default defineConfig({
       { test: { name: "build", include: ["test/build/**/*.test.ts"] } },
       { test: { name: "unit", include: ["test/unit/**/*.test.ts"] } },
       {
+        test: {
+          name: "web",
+          environment: "happy-dom",
+          include: ["test/web/**/*.test.ts"],
+          setupFiles: ["./test/web/setup.ts"],
+        },
+      },
+      {
         plugins: [
           cloudflareTest(async () => ({
             wrangler: { configPath: "./wrangler.toml" },
