@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+// Everything that depends on who is asking. Nothing here is cached or readable
+// from another origin.
+import { githubCallback, githubSignIn, logout, me } from "./auth";
+import { errorResponse, methodNotAllowed, noStore } from "./responses";
+import {
+  createSubmission,
+  getSubmission,
+  listMySubmissions,
+  updateSubmission,
+  withdrawSubmission,
+} from "./submissions";
+
+type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
+type Methods = Partial<Record<string, Handler>>;
+
+/** Answers a path under /auth/ or /api/, or returns undefined if there is none. */
+export async function privateApi(request: Request, env: Cloudflare.Env): Promise<Response | undefined> {
+  const { origin, pathname } = new URL(request.url);
+  if (!/^\/(?:auth|api)\//.test(pathname)) return undefined;
+
+  // Checked before routing, so no later route can forget it.
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("Origin") !== origin) {
+    return errorResponse(403, "origin_mismatch", "the Origin header is missing or from another site");
+  }
+
+  const methods = route(pathname);
+  if (!methods) return undefined;
+  const handler = methods[request.method];
+  return handler
+    ? noStore(await handler(request, env))
+    : methodNotAllowed(Object.keys(methods).join(", "));
+}
+
+const readable = (handler: Handler): Methods => ({ GET: handler, HEAD: handler });
+
+function route(pathname: string): Methods | undefined {
+  switch (pathname) {
+    // No HEAD for the two that set cookies.
+    case "/auth/github":
+      return { GET: githubSignIn };
+    case "/auth/github/callback":
+      return { GET: githubCallback };
+    case "/auth/logout":
+      return { POST: logout };
+    case "/api/v1/me":
+      return readable(me);
+    case "/api/v1/submissions":
+      return { POST: createSubmission };
+    case "/api/v1/submissions/mine":
+      return readable(listMySubmissions);
+  }
+  const [, id, action] = /^\/api\/v1\/submissions\/([\w-]{1,64})(\/withdraw)?$/.exec(pathname) ?? [];
+  if (id === undefined) return undefined;
+  if (action) return { POST: (request, env) => withdrawSubmission(request, env, id) };
+  return {
+    ...readable((request, env) => getSubmission(request, env, id)),
+    PUT: (request, env) => updateSubmission(request, env, id),
+  };
+}

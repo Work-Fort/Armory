@@ -35,16 +35,24 @@ export function noStore(response: Response): Response {
 
 const TITLES = {
   400: "Bad Request",
+  401: "Unauthorized",
+  403: "Forbidden",
   404: "Not Found",
   405: "Method Not Allowed",
+  409: "Conflict",
+  413: "Content Too Large",
   422: "Unprocessable Content",
   429: "Too Many Requests",
   500: "Internal Server Error",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
 } as const;
+
+export type ProblemErrorInit = MessageInitShape<typeof ProblemErrorSchema>;
 
 export interface ErrorOptions {
   /** One entry per invalid value. Leave out the location if no single field is wrong. */
-  errors?: MessageInitShape<typeof ProblemErrorSchema>[];
+  errors?: ProblemErrorInit[];
   headers?: HeadersInit;
 }
 
@@ -63,14 +71,17 @@ export function errorResponse(
 
 export const notFound = () => errorResponse(404, "not_found", "not found");
 
-export const methodNotAllowed = () =>
-  errorResponse(405, "method_not_allowed", "method not allowed", { headers: { Allow: "GET, HEAD" } });
+export const methodNotAllowed = (allow = "GET, HEAD") =>
+  errorResponse(405, "method_not_allowed", "method not allowed", { headers: { Allow: allow } });
 
-/** The answer to a refused manifest. `prefix` is where the request had the manifest. */
-export function manifestProblem(errors: readonly ManifestError[], prefix = "body.app"): Response {
-  return errorResponse(422, "invalid_manifest", "the app manifest is not valid", {
-    errors: errors.map(({ path, message }) =>
-      path ? { location: `${prefix}.${path}`, message } : { message: `the manifest ${message}` },
-    ),
+/** The problems of a refused manifest. `prefix` is where the request had the manifest. */
+export const manifestErrors = (errors: readonly ManifestError[], prefix = "body.app"): ProblemErrorInit[] =>
+  errors.map(({ path, message }) =>
+    path ? { location: `${prefix}.${path}`, message } : { message: `the manifest ${message}` },
+  );
+
+/** The answer to a refused manifest. */
+export const manifestProblem = (errors: readonly ManifestError[], prefix?: string) =>
+  errorResponse(422, "invalid_manifest", "the app manifest is not valid", {
+    errors: manifestErrors(errors, prefix),
   });
-}

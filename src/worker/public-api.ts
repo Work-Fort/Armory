@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // The public read API: no sign-in, published apps only, readable from any origin.
+import type { DescMessage, MessageInitShape } from "@bufbuild/protobuf";
 import {
-  create,
-  toJsonString,
-  type DescMessage,
-  type JsonValue,
-  type MessageInitShape,
-} from "@bufbuild/protobuf";
-import {
-  CatalogAppSchema,
   CatalogSchema,
-  fromWireJson,
   GetAppResponseSchema,
   ListAppsResponseSchema,
   ListCategoriesResponseSchema,
-  type CatalogApp,
 } from "@workfort/proto";
 import { edgeCached, revalidate } from "./edge-cache";
 import { APP_NAME, APP_NAME_MAX, CATEGORY, CATEGORY_MAX } from "./manifest";
 import { errorResponse, methodNotAllowed, notFound } from "./responses";
+import { catalogApp, JSON_TYPE, messageJson, readPaging, sha256Hex, type AppRow } from "./wire";
 
 /** How long a publish or delist takes to be live everywhere. */
 const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
@@ -28,15 +20,6 @@ const ICON_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const CATALOG_FORMAT = 1;
 
 const QUERY_MAX = 100;
-const PAGE_MAX = 10_000;
-const LIMIT_MAX = 50;
-const LIMIT_DEFAULT = 24;
-
-interface AppRow {
-  manifest_json: string;
-  icon_sha256: string | null;
-  icon_ext: string | null;
-}
 
 interface ListedAppRow extends AppRow {
   owner_github_login: string;
@@ -106,40 +89,20 @@ function route(
   return undefined;
 }
 
-/**
- * Writes a response body. Empty lists and zeros are kept: Scope refuses a
- * catalog without "apps".
- */
+/** A cacheable response. */
 async function json<Desc extends DescMessage>(
   schema: Desc,
   message: MessageInitShape<Desc>,
   etag?: string,
 ): Promise<Response> {
-  const body = toJsonString(schema, create(schema, message), {
-    useProtoFieldName: true,
-    alwaysEmitImplicit: true,
-  });
+  const body = messageJson(schema, message);
   return new Response(body, {
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
+      "Content-Type": JSON_TYPE,
       "Cache-Control": CACHE_CONTROL,
       ETag: etag ?? `"${await sha256Hex(body)}"`,
     },
   });
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function catalogApp(row: AppRow, origin: string): CatalogApp {
-  const app = fromWireJson(CatalogAppSchema, JSON.parse(row.manifest_json) as JsonValue);
-  app.iconUrl =
-    row.icon_sha256 !== null && row.icon_ext !== null
-      ? `${origin}/icons/${row.icon_sha256}.${row.icon_ext}`
-      : undefined;
-  return app;
 }
 
 const listedApp = (row: ListedAppRow, origin: string) => ({
@@ -170,13 +133,6 @@ async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
   );
 }
 
-/** A whole number from 1 to max, the fallback if absent, or undefined if invalid. */
-function positiveInt(value: string | null, fallback: number, max: number): number | undefined {
-  if (!value) return fallback;
-  const parsed = /^[1-9]\d{0,8}$/.test(value) ? Number(value) : Infinity;
-  return parsed <= max ? parsed : undefined;
-}
-
 /** The words of a search, lowercase. Punctuation only separates words, as in the index. */
 const searchWords = (q: string) =>
   q.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
@@ -198,13 +154,12 @@ async function listApps(
   if (category && (category.length > CATEGORY_MAX || !CATEGORY.test(category))) {
     invalid("category", "is not a valid category name");
   }
-  const page = positiveInt(params.get("page"), 1, PAGE_MAX);
-  if (page === undefined) invalid("page", `must be an integer from 1 to ${String(PAGE_MAX)}`);
-  const limit = positiveInt(params.get("limit"), LIMIT_DEFAULT, LIMIT_MAX);
-  if (limit === undefined) invalid("limit", `must be an integer from 1 to ${String(LIMIT_MAX)}`);
-  if (errors.length > 0 || page === undefined || limit === undefined) {
+  const paging = readPaging(params);
+  errors.push(...paging.errors);
+  if (errors.length > 0) {
     return errorResponse(400, "invalid_query", "the query parameters are not valid", { errors });
   }
+  const { page, limit } = paging;
 
   const words = searchWords(q);
   if (q && words.length === 0) {
