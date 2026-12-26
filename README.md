@@ -30,7 +30,7 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 | `GET /api/v1/apps?q=&category=&page=&limit=` | Search. `q` has at most 100 characters, `limit` is 1 to 50 (default 24) |
 | `GET /api/v1/apps/{id}` | One app |
 | `GET /api/v1/categories` | Categories with their number of apps |
-| `GET /icons/{sha256}.{png,webp}` | The icon of a published app. Any other icon is a 404 |
+| `GET /icons/{sha256}.{png,webp}` | The icon of a published app. Any other icon is a 404, except for its uploaders and admins |
 
 - **Errors** are a `workfort.common.v1.Problem` (RFC 9457, `application/problem+json`). Build them with `errorResponse`, or `manifestProblem` for a refused manifest, in `src/worker/responses.ts`.
 - **Caching:** responses are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
@@ -51,10 +51,33 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | `GET /api/v1/submissions/{id}` | One of them |
 | `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision. At most 20 per submission |
 | `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
+| `POST /api/v1/icons` | Stores a PNG or WebP of at most 128 KiB, sent as the raw body. At most 20 in 24 hours |
 
 - **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
 - **Who may do what** comes from `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
 - **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
+- **Icons** that no app or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`.
+
+## Admin API
+
+Under `/api/v1/admin/`, with the same rules as the publisher API. Every request checks that the caller is an admin: from `ADMIN_GITHUB_IDS`, or from the table `admins`. Changes without a submission to return answer 204.
+
+| Path | Does |
+|---|---|
+| `GET submissions?status=&page=&limit=` | The review queue: `pending` (default), `approved` or `rejected` |
+| `GET submissions/{id}` | One submission, with the published app and warnings |
+| `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending |
+| `POST apps/{id}/delist` | Takes an app out of the catalog. Its name stays with its owner |
+| `POST apps/{id}/transfer-owner` | Gives an app to another publisher |
+| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Those in `ADMIN_GITHUB_IDS` can't be removed |
+| `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish |
+| `GET audit-log?page=&limit=` | Every admin action, newest first |
+
+- **Every change** goes through `audited` in `src/worker/audit.ts`. It writes the audit entry and the change in one transaction, and neither without the other.
+- **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`.
+- **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused.
+
+## Local sign-in
 
 To sign in locally, create a GitHub OAuth app with the callback URL `http://localhost:8787/auth/github/callback` and put `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_IDS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
 

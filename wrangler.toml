@@ -19,11 +19,18 @@ database_name = "armory-dev"
 database_id = "armory-local"
 migrations_dir = "migrations"
 
+# Deletes unused icons (src/worker/icons.ts), every hour.
+[triggers]
+crons = ["17 * * * *"]
+
 [env.production]
 name = "armory"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "apps.workfort.dev", custom_domain = true }]
+
+[env.production.triggers]
+crons = ["17 * * * *"]
 
 [[env.production.d1_databases]]
 binding = "DB"
