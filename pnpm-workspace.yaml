@@ -1,0 +1,12 @@
+packages:
+  - .
+
+# Only these packages may run install scripts (they place a native binary).
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+
+overrides:
+  # Miniflare loads sharp only for the Images binding, which Armory does not
+  # use, and sharp's prebuilt libvips is LGPL. "-" removes it from the tree.
+  "miniflare>sharp": "-"

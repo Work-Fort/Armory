@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2024"], "types": ["node"] },
+  "include": ["vitest.config.ts", "scripts", "web/vite.config.ts", "web/build", "test/build"]
+}
