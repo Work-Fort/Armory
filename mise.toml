@@ -1,0 +1,61 @@
+[tools]
+node = "24.14.1"
+"npm:pnpm" = "10.32.1"
+"aqua:rhysd/actionlint" = "1.7.12"
+
+[env]
+WRANGLER_SEND_METRICS = "false"
+_.path = ["node_modules/.bin"]
+
+[tasks.install]
+description = "Install dependencies from the lockfile"
+run = "pnpm install --frozen-lockfile"
+sources = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]
+outputs = ["node_modules/.modules.yaml"]
+
+[tasks.lint]
+description = "ESLint, workflow lint and the dependency license check"
+depends = ["lint:*"]
+
+[tasks."lint:code"]
+description = "ESLint"
+depends = ["install"]
+run = "eslint --max-warnings 0 ."
+
+[tasks."lint:workflows"]
+description = "Lint the GitHub Actions workflows"
+run = "actionlint"
+
+[tasks."lint:licenses"]
+description = "Fail on a dependency without a permissive license"
+depends = ["install"]
+run = "node scripts/check-licenses.ts"
+
+[tasks.typecheck]
+description = "Typecheck the Worker, the web app and the tests"
+depends = ["install"]
+run = ["tsc -p tsconfig.json", "tsc -p web/tsconfig.json", "tsc -p tsconfig.node.json"]
+
+[tasks.test]
+description = "Unit tests, and Worker tests in Miniflare against a real local D1"
+depends = ["install"]
+run = "vitest run"
+
+[tasks.build]
+description = "Build the web app and bundle the Worker (uploads nothing)"
+depends = ["install"]
+run = ["vite build web", "wrangler deploy --dry-run --env production --outdir .wrangler/bundle"]
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["lint", "typecheck", "test", "build"]
+
+[tasks.migrate]
+description = "Apply the D1 migrations to the local database"
+depends = ["install"]
+run = "wrangler d1 migrations apply DB --local"
+
+[tasks.dev]
+description = "Run Armory at http://localhost:8787 with a local D1 (no Cloudflare account needed)"
+depends = ["build", "migrate"]
+run = "wrangler dev"

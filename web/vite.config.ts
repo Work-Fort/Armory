@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+import { defineConfig } from "vite";
+import { extractDataImagesPlugin } from "./build/extract-data-images.ts";
+
+export default defineConfig({
+  plugins: [extractDataImagesPlugin()],
+  build: {
+    // Inlined assets become data: URLs, which the CSP blocks.
+    assetsInlineLimit: 0,
+  },
+  server: {
+    // `vite web` for hot reload, next to `mise run dev` for the API.
+    proxy: Object.fromEntries(
+      ["/health", "/catalog.json", "/api", "/auth", "/icons"].map((path) => [
+        path,
+        "http://localhost:8787",
+      ]),
+    ),
+  },
+});
