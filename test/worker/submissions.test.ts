@@ -124,6 +124,7 @@ describe("POST /api/v1/submissions", () => {
       submitter_github_login: "octocat",
       created_at: expect.stringMatching(/Z$/) as string,
       updated_at: expect.stringMatching(/Z$/) as string,
+      verifications: [],
     });
     expect(await revisions(submission.id)).toMatchObject([{ revision_number: 1, note: "First\nversion", icon_ext: "png" }]);
     expect(await count("apps")).toBe(0);

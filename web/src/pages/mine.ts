@@ -3,7 +3,10 @@ import { html, nothing } from "lit";
 import { ListMySubmissionsResponseSchema, SubmissionResponseSchema, type ListMySubmissionsResponse, type Submission } from "@workfort/proto";
 import { call, query } from "../lib/api";
 import { session } from "../lib/session";
-import { appIcon, date, empty, failure, loading, pager, publisherGate, statusBadge, View } from "../lib/view";
+import "../lib/verification-dialog";
+import {
+  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, pager, publisherGate, statusBadge, View,
+} from "../lib/view";
 
 interface State {
   list?: ListMySubmissionsResponse;
@@ -12,6 +15,8 @@ interface State {
   /** The submission to withdraw, while the publisher confirms it. */
   withdrawing?: Submission | undefined;
   withdrawError?: string | undefined;
+  /** The verification whose report is open. */
+  report?: string | undefined;
 }
 
 export class MinePage extends View<State> {
@@ -47,7 +52,7 @@ export class MinePage extends View<State> {
     );
 
   protected override render() {
-    const { list, error, page, withdrawing, withdrawError } = this.state;
+    const { list, error, page, withdrawing, withdrawError, report } = this.state;
     const close = () => { this.set({ withdrawing: undefined, withdrawError: undefined }); };
     return html`
       <void-page>
@@ -77,6 +82,7 @@ export class MinePage extends View<State> {
             <void-button variant="filled" color="error" data-confirm @click=${() => void this.withdraw()}>Withdraw</void-button>
           </void-dialog-actions>
         </void-dialog>
+        <armory-verification-dialog .verification=${report} @report-close=${() => { this.set({ report: undefined }); }}></armory-verification-dialog>
       </void-page>`;
   }
 
@@ -91,6 +97,18 @@ export class MinePage extends View<State> {
           <p class="muted">Revision ${item.revision} · submitted ${date(item.createdAt)} · updated ${date(item.updatedAt, { time: true })}</p>
           ${item.reviewNote
             ? html`<div class="review-note"><strong>Reviewer's note</strong><p class="prewrap">${item.reviewNote}</p></div>`
+            : nothing}
+          ${item.verifications.length > 0
+            ? html`<ul class="verifications" data-verifications>${item.verifications.map((result) => html`
+                <li>
+                  <span class="pills">
+                    <span>${result.platform}</span><span>${result.shellChannel}</span>${outcomeBadge(result.outcome)}
+                    <void-button size="sm" variant="ghost" data-report=${result.id} @click=${() => { this.set({ report: result.id }); }}>View report</void-button>
+                  </span>
+                  ${result.missingCoverageChecks.length > 0
+                    ? html`<div class="muted">${`Not covered: ${coverageLabels(result.missingCoverageChecks)}`}</div>`
+                    : nothing}
+                </li>`)}</ul>`
             : nothing}
         </div>
         <div class="submission-side">

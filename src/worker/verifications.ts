@@ -5,6 +5,10 @@
 import { IngestVerificationResponseSchema, ShellChannel, VerificationOutcome } from "@workfort/proto";
 import { readBytes } from "./body";
 import { errorResponse, methodNotAllowed, noStore, notFound, type ProblemErrorInit } from "./responses";
+import { RECORD_COLUMNS, verificationRecord, type RecordRow } from "./verification-reads";
+import {
+  compareBytes, latestFirst, publicEntry, publicFacts, selectPublic, type PublicRow,
+} from "./verification-records";
 import { DIGEST, readReport, REPORT_TYPE, trustedSuites, type ReadReport, type Trust } from "./verification-report";
 import { JSON_TYPE, messageJson, sha256Hex } from "./wire";
 
@@ -40,7 +44,7 @@ async function refuseCaller(request: Request, env: Cloudflare.Env): Promise<Resp
   return allowed ? undefined : errorResponse(403, "forbidden", "the token may not hand in verifications");
 }
 
-interface Ingest {
+export interface Ingest {
   submission_id: string;
   expected_revision: number;
   run_id: string;
@@ -106,41 +110,13 @@ async function readIngest(request: Request): Promise<Ingest | Response> {
   return { ...(input as unknown as Ingest), report };
 }
 
-interface RecordRow {
-  id: string;
-  submission_id: string;
-  revision: number;
-  run_id: string;
-  attempt_id: string;
-  report_type: string;
-  report_digest: string;
-  outcome: string;
-  shell_channel: string;
-  created_at: string;
-}
-
 const selectRecord = (env: Cloudflare.Env, { run_id, attempt_id }: Ingest) =>
   env.DB.prepare(
-    `SELECT id, submission_id, revision, run_id, attempt_id, report_type, report_digest, outcome,
-       shell_channel, created_at
-     FROM verification_records WHERE run_id = ? AND attempt_id = ?`,
+    `SELECT ${RECORD_COLUMNS} FROM verification_records AS v WHERE v.run_id = ? AND v.attempt_id = ?`,
   ).bind(run_id, attempt_id);
 
 function recordResponse(row: RecordRow, status: 200 | 201): Response {
-  const body = messageJson(IngestVerificationResponseSchema, {
-    verification: {
-      id: row.id,
-      submissionId: row.submission_id,
-      revision: row.revision,
-      runId: row.run_id,
-      attemptId: row.attempt_id,
-      reportType: row.report_type,
-      reportDigest: row.report_digest,
-      outcome: row.outcome,
-      shellChannel: row.shell_channel,
-      createdAt: row.created_at,
-    },
-  });
+  const body = messageJson(IngestVerificationResponseSchema, { verification: verificationRecord(row) });
   return new Response(body, { status, headers: { "Content-Type": JSON_TYPE } });
 }
 
@@ -190,7 +166,62 @@ const CHANNELS: Partial<Record<ShellChannel, string>> = {
   [ShellChannel.CANDIDATE]: "candidate",
 };
 
-async function store(env: Cloudflare.Env, ingest: Ingest, { report, text }: ReadReport): Promise<Response> {
+/**
+ * What decides whether a stable record of the revision changes the catalog: whether
+ * the revision is published, and the platform manifest's latest stable record. As
+ * SQL with the revision's ID, and the manifest's digest as a parameter.
+ */
+const catalogState = (revisionId: string) => `json_array(
+  EXISTS (SELECT 1 FROM apps WHERE published_revision_id = ${revisionId} AND status = 'published'),
+  (SELECT o.id FROM verification_records AS o
+   WHERE o.submission_revision_id = ${revisionId} AND o.shell_channel = 'stable' AND o.platform_manifest_digest = ?
+   ORDER BY ${latestFirst("o")} LIMIT 1))`;
+
+/** Whether storing a record changes CatalogVerificationCompatibility, and the state that this is true for. */
+async function catalogChange(env: Cloudflare.Env, record: PublicRow, digest: string, trust: Trust) {
+  // One statement, so that the state is that of the row.
+  const current = await env.DB.prepare(
+    `SELECT ${catalogState("?")} AS state, latest.* FROM (SELECT 1) LEFT JOIN (
+       ${selectPublic("l.submission_revision_id = ? AND l.platform_manifest_digest = ?")}) AS latest`,
+  )
+    .bind(record.revision_id, record.revision_id, digest, record.revision_id, digest)
+    .first<{ state: string } & { [Key in keyof PublicRow]: PublicRow[Key] | null }>();
+  if (!current) throw new Error("the state of the catalog could not be read");
+  const { state, ...latest } = current;
+  const [published] = JSON.parse(state) as [number, string | null];
+  if (!published) return { state, changed: false };
+  const before = latest.id === null ? undefined : (latest as PublicRow);
+  const isLatest =
+    !before ||
+    (Date.parse(record.created_at) - Date.parse(before.created_at) || compareBytes(record.id, before.id)) > 0;
+  const entry = (row: PublicRow | undefined) => JSON.stringify(row && publicEntry(row, trust.suites));
+  // The other platform manifests keep their entries.
+  return { state, changed: isLatest && entry(before) !== entry(record) };
+}
+
+/** How often to try again if the catalog changes between the reading and the transaction. */
+const STORE_TRIES = 5;
+
+export async function store(
+  env: Cloudflare.Env,
+  ingest: Ingest,
+  { report, text }: ReadReport,
+  trust: Trust,
+): Promise<Response> {
+  for (let tries = 0; tries < STORE_TRIES; tries++) {
+    const response = await tryStore(env, ingest, { report, text }, trust);
+    if (response) return response;
+  }
+  throw new Error("the verification was neither stored nor refused");
+}
+
+/** Returns nothing if the catalog changed meanwhile, so that it has to be tried again. */
+async function tryStore(
+  env: Cloudflare.Env,
+  ingest: Ingest,
+  { report, text }: ReadReport,
+  trust: Trust,
+): Promise<Response | undefined> {
   const state = await selectState(env, ingest.submission_id).first<SubmissionState>();
   const refusal = refuseState(state, ingest);
   if (refusal) return refusal;
@@ -208,9 +239,35 @@ async function store(env: Cloudflare.Env, ingest: Ingest, { report, text }: Read
     return errorResponse(422, "subject_mismatch", "the report is about another image or manifest than the revision");
   }
 
-  // One batch is one transaction. The insert checks the submission again, because
-  // it can have changed since it was read. A revision itself never changes.
-  const [inserted, record, current] = await env.DB.batch([
+  const id = `ver_${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const outcome = OUTCOMES[report.outcome] ?? null;
+  const channel = CHANNELS[verifier?.shellChannel ?? ShellChannel.UNSPECIFIED] ?? null;
+  // A candidate shell never changes the catalog.
+  const catalog =
+    channel === "stable"
+      ? await catalogChange(
+          env,
+          {
+            id,
+            revision_id: state?.revision_id ?? "",
+            platform: image.platform,
+            outcome: outcome ?? "",
+            shell_version: verifier?.shellVersion ?? "",
+            suite_version: verifier?.suiteVersion ?? "",
+            suite_digest: verifier?.suiteDigest ?? "",
+            created_at: now,
+            facts: publicFacts(report),
+          },
+          image.platformManifestDigest,
+          trust,
+        )
+      : undefined;
+
+  // One batch is one transaction. The insert checks the submission and the catalog
+  // again, because they can have changed since they were read. A revision itself
+  // never changes.
+  const [inserted, , record, current] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO verification_records (id, submission_id, submission_revision_id, revision, run_id,
          attempt_id, report_type, report_digest, outcome, shell_channel, shell_version, shell_digest,
@@ -220,24 +277,28 @@ async function store(env: Cloudflare.Env, ingest: Ingest, { report, text }: Read
        FROM submissions AS s
        JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
        WHERE s.id = ? AND r.id = ? AND s.latest_revision = ? AND s.status IN ('pending', 'approved')
+         AND ${catalogState("r.id")} = coalesce(?, ${catalogState("r.id")})
        ON CONFLICT (run_id, attempt_id) DO NOTHING`,
     ).bind(
-      `ver_${crypto.randomUUID()}`, ingest.run_id, ingest.attempt_id, ingest.report_type, ingest.report_digest,
-      OUTCOMES[report.outcome] ?? null, CHANNELS[verifier?.shellChannel ?? ShellChannel.UNSPECIFIED] ?? null,
+      id, ingest.run_id, ingest.attempt_id, ingest.report_type, ingest.report_digest, outcome, channel,
       verifier?.shellVersion ?? null, verifier?.shellDigest ?? null, verifier?.suiteVersion ?? null,
       verifier?.suiteDigest ?? null, verifier?.verifierImageDigest ?? null, image.indexDigest ?? null,
       image.platformManifestDigest, image.platform, subject.manifestDigest, subject.journeysDigest ?? null,
-      subject.fixturesDigest ?? null, text, new Date().toISOString(),
+      subject.fixturesDigest ?? null, text, now,
       ingest.submission_id, state?.revision_id ?? null, ingest.expected_revision,
+      image.platformManifestDigest, catalog?.state ?? null, image.platformManifestDigest,
     ),
+    // Only if the record was stored just now.
+    env.DB.prepare(
+      `UPDATE catalog_meta SET version = version + 1, updated_at = ?
+       WHERE id = 1 AND ? AND EXISTS (SELECT 1 FROM verification_records WHERE id = ?)`,
+    ).bind(now, catalog?.changed ? 1 : 0, id),
     selectRecord(env, ingest),
     selectState(env, ingest.submission_id),
   ]);
   const row = record?.results[0] as RecordRow | undefined;
   if (row) return inserted?.meta.changes === 1 ? recordResponse(row, 201) : retryResponse(row, ingest);
-  const changed = refuseState(current?.results[0] as SubmissionState | undefined, ingest);
-  if (changed) return changed;
-  throw new Error("the verification was neither stored nor refused");
+  return refuseState(current?.results[0] as SubmissionState | undefined, ingest);
 }
 
 async function ingestVerification(request: Request, env: Cloudflare.Env): Promise<Response> {
@@ -277,7 +338,7 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
   ) {
     return errorResponse(422, "binding_mismatch", "the report is for another run, attempt, submission or revision");
   }
-  return store(env, ingest, read);
+  return store(env, ingest, read, trust);
 }
 
 /**

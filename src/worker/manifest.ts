@@ -30,7 +30,7 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
 /**
  * The keys allowed in each object. Written out rather than read from the Proto
  * types, so a key that a later Proto version adds is refused until it is checked
- * below. icon_url is missing on purpose: Armory sets it from the uploaded icon.
+ * below. icon_url and verification are missing on purpose: Armory sets them itself.
  */
 export const MANIFEST_KEYS = {
   app: [
@@ -59,7 +59,7 @@ const IMAGE = new RegExp(
 );
 const PLATFORM = /^linux\/(?:386|amd64|arm|arm64|ppc64le|riscv64|s390x)(?:\/v[0-9]+)?$/;
 /** https://semver.org, without a leading "v". */
-const SEMVER =
+export const SEMVER =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 /** The placeholders Scope fills in. It refuses to install an app with any other. */
 const PLACEHOLDERS = /\$\{WORKFORT_OIDC_(?:ISSUER|AUDIENCE|JWKS_URL)\}/g;
@@ -287,18 +287,20 @@ function checkContainer(c: Checker, app: Obj): void {
 
 /**
  * Checks a publisher's app manifest and reports every problem in it. The app it
- * returns has no icon_url.
+ * returns has no icon_url and no verification.
  */
 export function validateManifest(
   input: unknown,
   { allowReserved = false }: { /** For admins only. */ allowReserved?: boolean } = {},
 ): ManifestResult {
   const c = new Checker();
-  const app = c.object(input, "", [...MANIFEST_KEYS.app, "icon_url"]);
+  const app = c.object(input, "", [...MANIFEST_KEYS.app, "icon_url", "verification"]);
   if (!app) return { ok: false, errors: c.errors };
   if (app.icon_url !== undefined) {
     c.fail("icon_url", "is not accepted: upload an icon to Armory instead");
   }
+  // Whatever its value: ProtoJSON would read null as absent.
+  if (Object.hasOwn(app, "verification")) c.fail("verification", "is not accepted: only Armory writes it");
 
   const name = c.text(app, "name", "", { max: APP_NAME_MAX, check: matches(APP_NAME) });
   if (app.id !== app.name) c.fail("id", "must be the same as name");

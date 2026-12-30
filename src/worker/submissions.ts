@@ -11,6 +11,8 @@ import { readJson } from "./body";
 import { textProblem, validateManifest } from "./manifest";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
 import { bootstrapAdmins, requirePublisher, type User } from "./session";
+import { readSummaries, summariesOf } from "./verification-records";
+import { mayRead, RESULTS_OWNER } from "./verification-reads";
 import { catalogApp, JSON_TYPE, messageJson, readPaging, type AppRow } from "./wire";
 
 const NOTE_MAX = 1000;
@@ -29,12 +31,17 @@ export interface SubmissionRow extends AppRow {
   updated_at: string;
   submitter_github_id: number;
   submitter_github_login: string;
+  /** Who may read the results besides the admins. */
+  results_owner: number;
+  /** The latest results of the revision, for `readSummaries`. */
+  summaries: string;
 }
 
 /** Selects submissions, as `s`, with their latest revision, as `r`. */
 export const selectSubmissions = (columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
-    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note${columns}
+    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note,
+    ${RESULTS_OWNER} AS results_owner, ${summariesOf("r.id")} AS summaries${columns}
   FROM submissions AS s
   JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
   ${joins}`;
@@ -44,7 +51,8 @@ const SELECT_SUBMISSIONS = selectSubmissions();
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
   env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
 
-export const submission = (row: SubmissionRow, origin: string) => ({
+/** A submission as `reader` may see it: its verifications are left out for others than their owner and admins. */
+export const submission = (row: SubmissionRow, origin: string, reader: User) => ({
   id: row.id,
   status: row.status,
   revision: row.revision,
@@ -56,11 +64,12 @@ export const submission = (row: SubmissionRow, origin: string) => ({
   submitterGithubId: BigInt(row.submitter_github_id),
   submitterGithubLogin: row.submitter_github_login,
   iconSha256: row.icon_sha256 ?? undefined,
+  verifications: mayRead(reader, row.results_owner) ? readSummaries(row.summaries) : [],
 });
 
-export function submissionResponse(request: Request, row: unknown, status = 200): Response {
+export function submissionResponse(request: Request, row: unknown, reader: User, status = 200): Response {
   const body = messageJson(SubmissionResponseSchema, {
-    submission: submission(row as SubmissionRow, new URL(request.url).origin),
+    submission: submission(row as SubmissionRow, new URL(request.url).origin, reader),
   });
   return new Response(body, { status, headers: { "Content-Type": JSON_TYPE } });
 }
@@ -231,7 +240,7 @@ export async function createSubmission(request: Request, env: Cloudflare.Env): P
     selectOwn(env, id, user),
   ]);
   if (inserted?.meta.changes !== 1) return refusal(checks?.results[0] as Checks);
-  return submissionResponse(request, created?.results[0], 201);
+  return submissionResponse(request, created?.results[0], user, 201);
 }
 
 /** Adds a revision to the submission that the condition finds, if any. */
@@ -285,7 +294,7 @@ export async function updateSubmission(
   ]);
   const row = current?.results[0] as SubmissionRow | undefined;
   if (!row) return notFound();
-  if (updated?.meta.changes === 1) return submissionResponse(request, row);
+  if (updated?.meta.changes === 1) return submissionResponse(request, row, user);
   if (row.status !== "pending") return notPending();
   if (draft.expectedRevision !== null && draft.expectedRevision !== row.revision) {
     return errorResponse(409, "stale_revision", `the latest revision is ${String(row.revision)}`);
@@ -315,15 +324,17 @@ export async function withdrawSubmission(
   ]);
   const row = current?.results[0];
   if (!row) return notFound();
-  return updated?.meta.changes === 1 ? submissionResponse(request, row) : notPending();
+  return updated?.meta.changes === 1 ? submissionResponse(request, row, user) : notPending();
 }
 
-/** GET /api/v1/submissions/{id} */
+/** GET /api/v1/submissions/{id}: for the submitter, the owner of its results and admins. */
 export async function getSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
-  const row = await selectOwn(env, id, user).first();
-  return row ? submissionResponse(request, row) : notFound();
+  const row = await env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ?`).bind(id).first<SubmissionRow>();
+  return row && (row.submitter_github_id === user.id || mayRead(user, row.results_owner))
+    ? submissionResponse(request, row, user)
+    : notFound();
 }
 
 /** GET /api/v1/submissions/mine: the caller's submissions, newest first. */
@@ -338,11 +349,14 @@ export async function listMySubmissions(request: Request, env: Cloudflare.Env): 
   const [count, rows] = await env.DB.batch([
     env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE submitter_github_id = ?").bind(user.id),
     env.DB.prepare(
-      `${SELECT_SUBMISSIONS} WHERE s.submitter_github_id = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
+      // The page is chosen first, so that only its rows have their results read.
+      `${SELECT_SUBMISSIONS} WHERE s.id IN (
+         SELECT id FROM submissions WHERE submitter_github_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?)
+       ORDER BY s.created_at DESC, s.id`,
     ).bind(user.id, limit, (page - 1) * limit),
   ]);
   const body = messageJson(ListMySubmissionsResponseSchema, {
-    items: ((rows?.results ?? []) as SubmissionRow[]).map((row) => submission(row, origin)),
+    items: ((rows?.results ?? []) as SubmissionRow[]).map((row) => submission(row, origin, user)),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,

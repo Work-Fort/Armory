@@ -6,20 +6,22 @@ import { html, nothing, type TemplateResult } from "lit";
 import {
   AddAdminRequestSchema, BlockPublisherRequestSchema, DelistAppRequestSchema, ListAdminsResponseSchema,
   ListAdminSubmissionsResponseSchema, ListAppsResponseSchema, ListAuditLogResponseSchema,
-  ListBlockedPublishersResponseSchema, toWireJson, TransferAppOwnerRequestSchema,
+  ListBlockedPublishersResponseSchema, ListCandidateRegressionsResponseSchema, toWireJson, TransferAppOwnerRequestSchema,
   type AdminEntry, type AuditLogEntry, type BlockedPublisher, type CatalogApp, type ListAdminsResponse,
   type ListAdminSubmissionsResponse, type ListAppsResponse, type ListAuditLogResponse, type ListBlockedPublishersResponse,
+  type ListCandidateRegressionsResponse,
 } from "@workfort/proto";
 import { call, query, run } from "../lib/api";
 import { session } from "../lib/session";
-import { appIcon, date, empty, failure, loading, pager, signInButton, statusBadge, valueOf, View } from "../lib/view";
-import "./review";
+import { appIcon, comparisonBadge, date, empty, failure, loading, pager, signInButton, statusBadge, valueOf, View } from "../lib/view";
+import { shellResult } from "./review";
 
 const LIMIT = 25;
 
 const SECTIONS = [
   ["/admin", "Submissions"],
   ["/admin/apps", "Published apps"],
+  ["/admin/regressions", "Regressions"],
   ["/admin/admins", "Admins"],
   ["/admin/blocked", "Blocked publishers"],
   ["/admin/audit", "Audit log"],
@@ -53,6 +55,8 @@ function section(path: string): TemplateResult {
       return html`<armory-queue></armory-queue>`;
     case "/admin/apps":
       return html`<armory-published></armory-published>`;
+    case "/admin/regressions":
+      return html`<armory-regressions></armory-regressions>`;
     case "/admin/admins":
       return html`<armory-admins></armory-admins>`;
     case "/admin/blocked":
@@ -117,7 +121,16 @@ const WARNING_LABELS: Record<string, string> = {
   env_changed: "Variables",
   volumes_changed: "Volumes",
   icon_changed: "Icon",
+  verification_missing: "Not verified",
+  verification_failed: "Verification failed",
+  verification_inconclusive: "Verification inconclusive",
+  candidate_regression: "Candidate regression",
 };
+
+/** Warnings about what is wrong, and not only about what changed. */
+const SERIOUS = [
+  "registry_owner_mismatch", "previously_delisted", "verification_failed", "verification_inconclusive", "candidate_regression",
+];
 
 export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<ListAdminSubmissionsResponse> & { status: string }> {
   protected state: ListState<ListAdminSubmissionsResponse> & { status: string } = { status: "pending" };
@@ -170,7 +183,7 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
                 <td>
                   <span class="pills">
                     ${warnings.length === 0 ? html`<span class="muted">Nothing flagged</span>` : warnings.map(({ code }) => html`
-                      <void-badge size="sm" variant="outline" color=${code === "registry_owner_mismatch" || code === "previously_delisted" ? "warning" : "default"}>
+                      <void-badge size="sm" variant="outline" color=${SERIOUS.includes(code) ? "warning" : "default"}>
                         ${WARNING_LABELS[code] ?? code}
                       </void-badge>`)}
                   </span>
@@ -516,6 +529,73 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
   }
 }
 
+type RegressionsState = ListState<ListCandidateRegressionsResponse> & { version: string };
+
+/** The published apps that got worse in a candidate shell. */
+export class RegressionsPage extends ListView<ListCandidateRegressionsResponse, RegressionsState> {
+  protected state: RegressionsState = { version: "" };
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    document.title = "Regressions – Armory moderation";
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.timer);
+  }
+
+  protected fetchPage(page: number) {
+    const path = `/api/v1/admin/verifications/regressions${query({ shell_version: this.state.version.trim(), page, limit: LIMIT })}`;
+    return call(ListCandidateRegressionsResponseSchema, path, { signal: this.signal });
+  }
+
+  protected override render() {
+    return html`
+      <void-section gap="stack">
+        <void-field label="Scope shell version">
+          <void-input placeholder="Filter by shell version" autocomplete="off" autocapitalize="none" spellcheck="false" data-version
+            .value=${this.state.version}
+            @void-input=${(event: Event) => {
+              this.set({ version: valueOf(event) });
+              clearTimeout(this.timer);
+              this.timer = setTimeout(() => void this.load(1), 250);
+            }}></void-input>
+        </void-field>
+        ${this.renderPage()}
+      </void-section>`;
+  }
+
+  protected renderList(list: ListCandidateRegressionsResponse) {
+    const n = list.notCompared;
+    // An empty list says nothing about the builds that were not compared.
+    return html`
+      ${n > 0 ? html`<void-alert color="caution" data-not-compared><void-alert-description>${n === 1
+        ? "1 published platform build had a candidate run with no matching stable baseline."
+        : `${String(n)} published platform builds had candidate runs with no matching stable baseline.`}</void-alert-description></void-alert>` : nothing}
+      ${list.items.length === 0
+        ? empty("No regressions found", "Published apps that fail on a candidate Scope release appear here.")
+        : html`
+          <void-table stack hoverable aria-label="Candidate regressions">
+            <table>
+              <thead><tr><th data-stack="title">App</th><th>Platform</th><th>Candidate</th><th>Stable baseline</th><th>Change</th><th>Recorded</th></tr></thead>
+              <tbody>
+                ${list.items.map(({ appId, submissionId, comparison }) => html`
+                  <tr>
+                    <td><a href=${`/admin/submissions/${submissionId}`}>${appId}</a></td>
+                    <td>${comparison?.candidate?.platform}</td>
+                    <td>${shellResult(comparison?.candidate)}</td>
+                    <td>${shellResult(comparison?.baseline)}</td>
+                    <td>${comparisonBadge(comparison?.result ?? "")}</td>
+                    <td>${date(comparison?.candidate?.createdAt, { time: true })}</td>
+                  </tr>`)}
+              </tbody>
+            </table>
+          </void-table>`}`;
+  }
+}
+
 /** The details of an action as "name: value" lines. */
 export const auditDetails = ({ details }: AuditLogEntry) =>
   Object.entries(details ?? {})
@@ -561,6 +641,7 @@ export class AuditPage extends ListView<ListAuditLogResponse> {
 
 customElements.define("armory-queue", QueuePage);
 customElements.define("armory-published", PublishedPage);
+customElements.define("armory-regressions", RegressionsPage);
 customElements.define("armory-admins", AdminsPage);
 customElements.define("armory-blocked", BlockedPage);
 customElements.define("armory-audit", AuditPage);

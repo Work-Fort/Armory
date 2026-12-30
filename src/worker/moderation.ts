@@ -9,6 +9,7 @@ import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
 import { bootstrapAdmins, type User } from "./session";
 import { notPending, selectSubmissions, submission, submissionResponse, type SubmissionRow } from "./submissions";
+import { baselinesOf, readComparisons, readSummaries } from "./verification-records";
 import { catalogApp, JSON_TYPE, messageJson, readPaging } from "./wire";
 
 /** For reasons and notes. */
@@ -20,15 +21,19 @@ interface ReviewRow extends SubmissionRow {
   app_icon_ext: string | null;
   app_status: string | null;
   delist_reason: string | null;
+  /** For `readComparisons`. */
+  baselines: string;
 }
 
 const SELECT_REVIEWS = selectSubmissions(
   `, a.manifest_json AS app_manifest_json, a.icon_sha256 AS app_icon_sha256, a.icon_ext AS app_icon_ext,
-     a.status AS app_status, a.delist_reason`,
+     a.status AS app_status, a.delist_reason, ${baselinesOf("r.id")} AS baselines`,
   "LEFT JOIN apps AS a ON a.id = s.app_id",
 );
 
-function review(row: ReviewRow, origin: string) {
+function review(row: ReviewRow, origin: string, admin: User) {
+  const verifications = readSummaries(row.summaries);
+  const comparisons = readComparisons(verifications, row.baselines);
   const published =
     row.app_manifest_json !== null && row.app_status === "published"
       ? catalogApp(
@@ -37,7 +42,7 @@ function review(row: ReviewRow, origin: string) {
         )
       : undefined;
   return {
-    submission: submission(row, origin),
+    submission: submission(row, origin, admin),
     publishedApp: published,
     warnings: reviewWarnings({
       app: catalogApp(row, origin),
@@ -45,12 +50,15 @@ function review(row: ReviewRow, origin: string) {
       submitterLogin: row.submitter_github_login,
       published: published && { app: published, iconSha256: row.app_icon_sha256 },
       delisted: row.app_status === "delisted" ? { reason: row.delist_reason } : undefined,
+      verifications,
+      comparisons,
     }),
+    verificationComparisons: comparisons,
   };
 }
 
 /** GET /api/v1/admin/submissions: the longest waiting first, or the last reviewed first. */
-export async function listSubmissions(request: Request, env: Cloudflare.Env): Promise<Response> {
+export async function listSubmissions(request: Request, env: Cloudflare.Env, admin: User): Promise<Response> {
   const { origin, searchParams } = new URL(request.url);
   const { page, limit, errors } = readPaging(searchParams);
   const status = searchParams.get("status") ?? "pending";
@@ -63,12 +71,15 @@ export async function listSubmissions(request: Request, env: Cloudflare.Env): Pr
   const order = status === "pending" ? "s.created_at, s.id" : "s.reviewed_at DESC, s.id";
   const [count, rows] = await env.DB.batch([
     env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE status = ?").bind(status),
-    env.DB.prepare(`${SELECT_REVIEWS} WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?`).bind(
-      status, limit, (page - 1) * limit,
-    ),
+    env.DB.prepare(
+      // The page is chosen first, so that only its rows have their results read.
+      `${SELECT_REVIEWS} WHERE s.id IN (
+         SELECT s.id FROM submissions AS s WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?)
+       ORDER BY ${order}`,
+    ).bind(status, limit, (page - 1) * limit),
   ]);
   const body = messageJson(ListAdminSubmissionsResponseSchema, {
-    items: ((rows?.results ?? []) as ReviewRow[]).map((row) => review(row, origin)),
+    items: ((rows?.results ?? []) as ReviewRow[]).map((row) => review(row, origin, admin)),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
@@ -77,11 +88,16 @@ export async function listSubmissions(request: Request, env: Cloudflare.Env): Pr
 }
 
 /** GET /api/v1/admin/submissions/{id} */
-export async function readSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
+export async function readSubmission(
+  request: Request,
+  env: Cloudflare.Env,
+  admin: User,
+  id: string,
+): Promise<Response> {
   const row = await env.DB.prepare(`${SELECT_REVIEWS} WHERE s.id = ?`).bind(id).first<ReviewRow>();
   if (!row) return notFound();
   const body = messageJson(GetAdminSubmissionResponseSchema, {
-    review: review(row, new URL(request.url).origin),
+    review: review(row, new URL(request.url).origin, admin),
   });
   return new Response(body, { headers: { "Content-Type": JSON_TYPE } });
 }
@@ -181,7 +197,7 @@ export async function approveSubmission(
     ],
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind(configured, id),
   );
-  return done && row ? submissionResponse(request, row) : refusal(row as DecidedRow | undefined, revision);
+  return done && row ? submissionResponse(request, row, admin) : refusal(row as DecidedRow | undefined, revision);
 }
 
 /** POST /api/v1/admin/submissions/{id}/reject */
@@ -219,7 +235,7 @@ export async function rejectSubmission(
     ],
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
   );
-  return done && row ? submissionResponse(request, row) : refusal(row as DecidedRow | undefined, revision);
+  return done && row ? submissionResponse(request, row, admin) : refusal(row as DecidedRow | undefined, revision);
 }
 
 /**

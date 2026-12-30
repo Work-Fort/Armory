@@ -6,7 +6,9 @@ import {
   composeFile, envFile, fillPlaceholders, hasPlaceholder, initialInputs, inputProblems, isSecret, random32, usedPlaceholders,
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
-import { appIcon, date, empty, failure, loading, outsideLink, valueOf, View } from "../lib/view";
+import {
+  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, outsideLink, valueOf, View,
+} from "../lib/view";
 
 const OIDC_LABELS: Record<keyof OidcValues, string> = {
   WORKFORT_OIDC_ISSUER: "OIDC issuer",
@@ -93,6 +95,16 @@ const commands = (app: CatalogApp) => html`
     </void-rows>
   </void-section>`;
 
+/** One result for each platform. There is none for the whole app, because one platform says nothing about another. */
+function scopeChecks({ verification }: CatalogApp) {
+  if (!verification?.platforms.length) return "No published results";
+  return html`<div class="scope-checks">${verification.platforms.map((p) => html`
+    <div data-platform=${p.platform}>
+      ${`${p.platform}: `}${outcomeBadge(p.outcome)}${` (Scope ${p.shellVersion})`}
+      ${p.missingCoverage.length > 0 ? html`<div class="muted">${`Not covered: ${coverageLabels(p.missingCoverage)}`}</div>` : nothing}
+    </div>`)}</div>`;
+}
+
 function facts(app: CatalogApp, detail: AppDetail) {
   const { author, container } = app;
   const fact = (name: string, value: unknown) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -111,6 +123,7 @@ function facts(app: CatalogApp, detail: AppDetail) {
             </span>`)
           : nothing}
         ${fact("Platforms", container?.platforms.join(", "))}
+        ${fact("Scope checks", scopeChecks(app))}
         ${app.minScopeVersion || app.minVoidableUi
           ? fact("Needs", html`<span class="pills">
               ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">Scope ${app.minScopeVersion} or later</void-badge>` : nothing}
