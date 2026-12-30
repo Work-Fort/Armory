@@ -2,6 +2,7 @@
 // What an admin should look at before approving a revision. The contract has no
 // field for a diff, so each change is a warning. The client has both manifests.
 import type { CatalogApp } from "@workfort/proto";
+import { isRegression } from "./verification-records";
 
 export interface Warning {
   code: string;
@@ -16,6 +17,9 @@ export interface Reviewed {
   published?: { app: CatalogApp; iconSha256: string | null } | undefined;
   /** Set if the app exists, but is delisted. */
   delisted?: { reason: string | null } | undefined;
+  /** The latest results of the revision, for each platform manifest and channel. */
+  verifications: readonly { platform: string; shellChannel: string; outcome: string }[];
+  comparisons: readonly { candidate: { platform: string }; result: string }[];
 }
 
 /**
@@ -45,7 +49,29 @@ function listChanges(before: readonly { name: string }[], after: readonly { name
   return words.length > 0 ? words.join("; ") : undefined;
 }
 
-export function reviewWarnings({ app, iconSha256, submitterLogin, published, delisted }: Reviewed): Warning[] {
+/** What the results say. A platform without a stable result isn't fine: nothing is known about it. */
+function verificationWarnings({ app, verifications, comparisons }: Reviewed): Warning[] {
+  const stable = verifications.filter(({ shellChannel }) => shellChannel === "stable");
+  const platformsOf = (results: readonly { platform: string }[]) => new Set(results.map(({ platform }) => platform));
+  const tested = platformsOf(stable);
+  const missing = (app.container?.platforms ?? []).filter((platform) => !tested.has(platform));
+  const failed = platformsOf(stable.filter(({ outcome }) => outcome === "failed"));
+  const inconclusive = platformsOf(stable.filter(({ outcome }) => outcome !== "failed" && outcome !== "passed"));
+  const regressed = platformsOf(
+    comparisons.filter(({ result }) => isRegression(result)).map(({ candidate }) => candidate),
+  );
+  const each = (platforms: Iterable<string>, code: string, label: string) =>
+    [...platforms].map((platform) => ({ code, message: `${label}: ${platform}` }));
+  return [
+    ...each(missing, "verification_missing", "Not verified"),
+    ...each(failed, "verification_failed", "Verification failed"),
+    ...each(inconclusive, "verification_inconclusive", "Verification inconclusive"),
+    ...each(regressed, "candidate_regression", "Candidate regression"),
+  ];
+}
+
+export function reviewWarnings(reviewed: Reviewed): Warning[] {
+  const { app, iconSha256, submitterLogin, published, delisted } = reviewed;
   const warnings: Warning[] = [];
   const warn = (code: string, message: string) => {
     warnings.push({ code, message });
@@ -79,5 +105,5 @@ export function reviewWarnings({ app, iconSha256, submitterLogin, published, del
       warn("icon_changed", `icon: ${change}`);
     }
   }
-  return warnings;
+  return [...warnings, ...verificationWarnings(reviewed)];
 }

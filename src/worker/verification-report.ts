@@ -31,7 +31,8 @@ export interface Trust {
   stores: ReadonlySet<string>;
 }
 
-const SUITE_CHECKS = [
+/** The checks that every suite of schema version 1 must have. */
+export const SUITE_CHECKS = [
   "mount", "unmount", "navigate_away_and_back", "deep_link", "keyboard_focus", "live_theme_switch",
   "console_errors", "network_errors", "horizontal_overflow", "overlay_stacking", "shared_packages",
 ];

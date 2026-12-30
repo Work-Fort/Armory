@@ -77,6 +77,11 @@ const empty = async (response: Promise<Response>) => {
   expect(answer.status, await answer.text()).toBe(204);
 };
 
+/** The warnings about an app that nothing was tested of. */
+const UNVERIFIED = ["linux/amd64", "linux/arm64"].map((platform) => ({
+  code: "verification_missing", message: `Not verified: ${platform}`,
+}));
+
 const manifest = (name = "slate", version = "0.1.0") => ({ ...exampleManifest(name), version });
 const submit = (token: string, app = manifest(), more: object = {}) =>
   submissionOf(call(token, "POST", "/api/v1/submissions", { app, ...more }), 201);
@@ -182,7 +187,7 @@ describe("the review queue", () => {
     const reviewOf = async (id: string) => (await read<{ review: Review }>(`/submissions/${id}`)).review;
     const { id } = await submit(owner);
     const fresh = await reviewOf(id);
-    expect(fresh).toMatchObject({ submission: { id, revision: 1, app: manifest() }, warnings: [] });
+    expect(fresh).toMatchObject({ submission: { id, revision: 1, app: manifest() }, warnings: UNVERIFIED });
     expect(fresh.published_app).toBeUndefined();
     await submissionOf(approve(id));
 
@@ -197,6 +202,7 @@ describe("the review queue", () => {
     expect(review.published_app).toEqual(manifest());
     expect(review.warnings.map(({ code }) => code)).toEqual([
       "registry_owner_mismatch", "image_changed", "env_changed", "volumes_changed", "icon_changed",
+      "verification_missing", "verification_missing",
     ]);
     expect((await read<{ items: Review[] }>("/submissions")).items).toEqual([review]);
     await refused(call(root, "GET", `${ADMIN}/submissions/sub_x`), 404, "not_found");
@@ -376,6 +382,7 @@ describe("delisting", () => {
     const { review } = await read<{ review: Review }>(`/submissions/${id}`);
     expect(review.warnings).toEqual([
       { code: "previously_delisted", message: "This app was delisted: Mines coins" },
+      ...UNVERIFIED,
     ]);
     expect(review.published_app).toBeUndefined();
     await submissionOf(approve(id));

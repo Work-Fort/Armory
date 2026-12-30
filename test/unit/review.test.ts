@@ -12,8 +12,12 @@ function appOf(change: (manifest: ReturnType<typeof exampleManifest>) => void = 
   return result.app;
 }
 
+const passed = ["linux/amd64", "linux/arm64"].map((platform) => ({ platform, shellChannel: "stable", outcome: "passed" }));
+
 const warnings = (more: Partial<Reviewed> = {}) =>
-  reviewWarnings({ app: appOf(), iconSha256: null, submitterLogin: "example-org", ...more });
+  reviewWarnings({
+    app: appOf(), iconSha256: null, submitterLogin: "example-org", verifications: passed, comparisons: [], ...more,
+  });
 
 describe("imageOwner", () => {
   it.each([
@@ -85,5 +89,27 @@ describe("reviewWarnings", () => {
     expect(warnings({ iconSha256: after, published: { app: appOf(), iconSha256: before } })).toEqual([
       { code: "icon_changed", message: `icon: ${what}` },
     ]);
+  });
+
+  it("warns about each platform whose results are missing, bad or worse in a candidate shell", () => {
+    const [amd64, arm64] = passed.map(({ platform }) => platform);
+    const result = (platform = "", outcome = "", shellChannel = "stable") => ({ platform, outcome, shellChannel });
+    expect(warnings({ verifications: [] })).toEqual([
+      { code: "verification_missing", message: "Not verified: linux/amd64" },
+      { code: "verification_missing", message: "Not verified: linux/arm64" },
+    ]);
+    // Only a stable result says something, and an outcome nobody knows is no pass.
+    const verifications = [result(amd64, "passed", "candidate"), result(amd64, "failed"), result(arm64, "later")];
+    expect(warnings({ verifications })).toEqual([
+      { code: "verification_failed", message: "Verification failed: linux/amd64" },
+      { code: "verification_inconclusive", message: "Verification inconclusive: linux/arm64" },
+    ]);
+    const compared = (text: string) => ({ candidate: { platform: "linux/amd64" }, result: text });
+    for (const text of ["passed_to_failed", "passed_to_inconclusive"]) {
+      expect(warnings({ comparisons: [compared(text)] })).toEqual([
+        { code: "candidate_regression", message: "Candidate regression: linux/amd64" },
+      ]);
+    }
+    expect(warnings({ comparisons: ["unchanged", "baseline_not_passed", "not_compared"].map(compared) })).toEqual([]);
   });
 });

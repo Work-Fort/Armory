@@ -13,6 +13,7 @@ import {
   updateSubmission,
   withdrawSubmission,
 } from "./submissions";
+import { createEvidenceUrl, getVerification, listOwnVerifications } from "./verification-reads";
 
 type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
 type Methods = Partial<Record<string, Handler>>;
@@ -65,8 +66,16 @@ function route(pathname: string): Methods | undefined {
     case "/api/v1/submissions/mine":
       return readable(listMySubmissions);
   }
-  const [, id, action] = /^\/api\/v1\/submissions\/([\w-]{1,64})(\/withdraw)?$/.exec(pathname) ?? [];
+  const [, verification, evidence] =
+    /^\/api\/v1\/verifications\/([^/]+)(?:\/evidence\/([^/]+)\/url)?$/.exec(pathname) ?? [];
+  if (verification !== undefined) {
+    return evidence === undefined
+      ? readable((request, env) => getVerification(request, env, verification))
+      : { POST: (request, env) => createEvidenceUrl(request, env, verification, evidence) };
+  }
+  const [, id, action] = /^\/api\/v1\/submissions\/([\w-]{1,64})(?:\/(withdraw|verifications))?$/.exec(pathname) ?? [];
   if (id === undefined) return undefined;
+  if (action === "verifications") return readable((request, env) => listOwnVerifications(request, env, id));
   if (action) return { POST: (request, env) => withdrawSubmission(request, env, id) };
   return {
     ...readable((request, env) => getSubmission(request, env, id)),

@@ -17,6 +17,7 @@ import {
 } from "./moderation";
 import { errorResponse, notFound } from "./responses";
 import { bootstrapAdmins, type User } from "./session";
+import { listRegressions, listVerificationsAsAdmin } from "./verification-reads";
 import { JSON_TYPE, messageJson, readPaging } from "./wire";
 
 type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
@@ -27,7 +28,9 @@ const readable = (handler: Handler) => ({ GET: handler, HEAD: handler });
 export function adminRoute(path: string, admin: User): Partial<Record<string, Handler>> | undefined {
   switch (path) {
     case "submissions":
-      return readable(listSubmissions);
+      return readable((request, env) => listSubmissions(request, env, admin));
+    case "verifications/regressions":
+      return readable(listRegressions);
     case "admins":
       return { ...readable(listAdmins), POST: (request, env) => addAdmin(request, env, admin) };
     case "blocked-publishers":
@@ -40,9 +43,12 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     const remove = list === "admins" ? removeAdmin : unblockPublisher;
     return { DELETE: (_request, env) => remove(env, admin, Number(user)) };
   }
-  const [, id, decision] = /^submissions\/([\w-]{1,64})(?:\/(approve|reject))?$/.exec(path) ?? [];
+  const [, id, decision] = /^submissions\/([\w-]{1,64})(?:\/(approve|reject|verifications))?$/.exec(path) ?? [];
   if (id !== undefined) {
-    if (decision === undefined) return readable((request, env) => readSubmission(request, env, id));
+    if (decision === undefined) return readable((request, env) => readSubmission(request, env, admin, id));
+    if (decision === "verifications") {
+      return readable((request, env) => listVerificationsAsAdmin(request, env, admin, id));
+    }
     const decide = decision === "approve" ? approveSubmission : rejectSubmission;
     return { POST: (request, env) => decide(request, env, admin, id) };
   }
