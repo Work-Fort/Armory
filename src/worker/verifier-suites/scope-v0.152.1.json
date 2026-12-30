@@ -1,0 +1,347 @@
+{
+  "schema_version": 1,
+  "suite_version": "1.1.1",
+  "suite_digest": "sha256:e784216695504938cd27f8ecd6c65b0c6450fc8e3716769b96b12aab055a12c7",
+  "mandatory_cases": [
+    {
+      "case_id": "desktop-light/mount",
+      "check": "mount",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/horizontal_overflow",
+      "check": "horizontal_overflow",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/overlay_stacking",
+      "check": "overlay_stacking",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/keyboard_focus",
+      "check": "keyboard_focus",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/live_theme_switch",
+      "check": "live_theme_switch",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/unmount",
+      "check": "unmount",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-light/navigate_away_and_back",
+      "check": "navigate_away_and_back",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/deep_link",
+      "check": "deep_link",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-light/console_errors",
+      "check": "console_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-light/network_errors",
+      "check": "network_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-light/shared_packages",
+      "check": "shared_packages",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/mount",
+      "check": "mount",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/horizontal_overflow",
+      "check": "horizontal_overflow",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/overlay_stacking",
+      "check": "overlay_stacking",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/keyboard_focus",
+      "check": "keyboard_focus",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/live_theme_switch",
+      "check": "live_theme_switch",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/unmount",
+      "check": "unmount",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/navigate_away_and_back",
+      "check": "navigate_away_and_back",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/deep_link",
+      "check": "deep_link",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/console_errors",
+      "check": "console_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/network_errors",
+      "check": "network_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "desktop-dark/shared_packages",
+      "check": "shared_packages",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-light/mount",
+      "check": "mount",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/horizontal_overflow",
+      "check": "horizontal_overflow",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/overlay_stacking",
+      "check": "overlay_stacking",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/keyboard_focus",
+      "check": "keyboard_focus",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/live_theme_switch",
+      "check": "live_theme_switch",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/unmount",
+      "check": "unmount",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-light/navigate_away_and_back",
+      "check": "navigate_away_and_back",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/deep_link",
+      "check": "deep_link",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-light/console_errors",
+      "check": "console_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-light/network_errors",
+      "check": "network_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-light/shared_packages",
+      "check": "shared_packages",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-dark/mount",
+      "check": "mount",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/horizontal_overflow",
+      "check": "horizontal_overflow",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/overlay_stacking",
+      "check": "overlay_stacking",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/keyboard_focus",
+      "check": "keyboard_focus",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/live_theme_switch",
+      "check": "live_theme_switch",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/unmount",
+      "check": "unmount",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-dark/navigate_away_and_back",
+      "check": "navigate_away_and_back",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/deep_link",
+      "check": "deep_link",
+      "evidence_kinds": [
+        "log",
+        "screenshot"
+      ]
+    },
+    {
+      "case_id": "phone-dark/console_errors",
+      "check": "console_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-dark/network_errors",
+      "check": "network_errors",
+      "evidence_kinds": [
+        "log"
+      ]
+    },
+    {
+      "case_id": "phone-dark/shared_packages",
+      "check": "shared_packages",
+      "evidence_kinds": [
+        "log"
+      ]
+    }
+  ],
+  "shared_packages": [
+    "@voidable/ui",
+    "@voidable/theme"
+  ]
+}

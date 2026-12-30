@@ -4,6 +4,7 @@ import { MicrofrontendVerificationSuiteSchema, VerificationFindingKind, Verifica
 import { describe, expect, it } from "vitest";
 import scopeSuite100 from "../../src/worker/verifier-suites/scope-v0.131.0.json";
 import scopeSuite110 from "../../src/worker/verifier-suites/scope-v0.151.0.json";
+import scopeSuite111 from "../../src/worker/verifier-suites/scope-v0.152.1.json";
 import {
   deriveOutcome, parseReport, readReport, trustedSuites, validSuite, type Trust,
 } from "../../src/worker/verification-report";
@@ -21,6 +22,12 @@ const SCOPE_SUITES = [
     version: "1.1.0",
     digest: "sha256:8bf85f953924fb21768d27a9f88a672157eade01c8ac2c1ea04fadf350729422",
     suite: scopeSuite110,
+  },
+  {
+    release: "v0.152.1",
+    version: "1.1.1",
+    digest: "sha256:e784216695504938cd27f8ecd6c65b0c6450fc8e3716769b96b12aab055a12c7",
+    suite: scopeSuite111,
   },
 ];
 const SCOPE_DIGESTS = SCOPE_SUITES.map(({ digest }) => digest);
@@ -94,7 +101,8 @@ describe("suites", () => {
   });
 
   it("adds configured suites, also those that are built in", () => {
-    const digests = [...trustedSuites(JSON.stringify([...vectorSuites, scopeSuite100, scopeSuite110])).keys()];
+    const configured = [...vectorSuites, ...SCOPE_SUITES.map(({ suite }) => suite)];
+    const digests = [...trustedSuites(JSON.stringify(configured)).keys()];
     expect(digests).toEqual([...SCOPE_DIGESTS, ...vectorSuites.map((suite) => suite.suite_digest)]);
   });
 
@@ -200,9 +208,7 @@ describe("reports", () => {
     expect(read(report, builtIn)).toEqual({ problem: "outcome is not the one that follows from the report" });
   });
 
-  it("takes a pass of suite 1.1.0 that has visual suggestions", () => {
-    const [, scope] = SCOPE_SUITES;
-    if (!scope) throw new Error("suite 1.1.0 is missing");
+  it.each(SCOPE_SUITES)("takes a pass of suite $version that has visual suggestions", (scope) => {
     const report = scopeReport(scope);
     const [first] = report.cases as { id: string }[];
     report.findings = ["low_contrast", "focus_not_visible"].map((code) => ({
