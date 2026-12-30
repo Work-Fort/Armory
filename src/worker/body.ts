@@ -5,21 +5,28 @@ import { errorResponse, type ProblemErrorInit } from "./responses";
 
 const JSON_MAX = 64 * 1024;
 
-/** The request's body, or the response that refuses it. */
-export async function readBytes(request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | Response> {
-  const tooLarge = () =>
-    errorResponse(413, "body_too_large", `the body must be at most ${String(max)} bytes`);
-  if (Number(request.headers.get("Content-Length") ?? 0) > max) return tooLarge();
-
-  // Counted while reading, because a chunked body has no Content-Length.
+/**
+ * The bytes of the request's body that arrive, whatever Content-Length says. Returns
+ * nothing, and reads no further, as soon as there are more than `max`.
+ */
+export async function readAtMost(request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
     size += chunk.length;
-    if (size > max) return tooLarge();
+    if (size > max) return undefined;
     chunks.push(chunk);
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
+
+/** The request's body, or the response that refuses it. */
+export async function readBytes(request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | Response> {
+  const isTooLarge = Number(request.headers.get("Content-Length") ?? 0) > max;
+  return (
+    (isTooLarge ? undefined : await readAtMost(request, max)) ??
+    errorResponse(413, "body_too_large", `the body must be at most ${String(max)} bytes`)
+  );
 }
 
 /** The request's JSON body, or the response that refuses it. */

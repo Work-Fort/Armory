@@ -3,26 +3,27 @@
 // the service that coordinated the run. The checks and their order are those of
 // workfort/armory/v1/verification.proto.
 import { IngestVerificationResponseSchema, ShellChannel, VerificationOutcome } from "@workfort/proto";
-import { readBytes } from "./body";
+import { readAtMost } from "./body";
+import {
+  canonicalBindings, evidenceBindings, readBindings, reportBindings, UNBOUND, type EvidenceBindings,
+} from "./evidence-bindings";
 import { errorResponse, methodNotAllowed, noStore, notFound, type ProblemErrorInit } from "./responses";
 import { RECORD_COLUMNS, verificationRecord, type RecordRow } from "./verification-reads";
 import {
   compareBytes, latestFirst, publicEntry, publicFacts, selectPublic, type PublicRow,
 } from "./verification-records";
-import { DIGEST, readReport, REPORT_TYPE, trustedSuites, type ReadReport, type Trust } from "./verification-report";
+import {
+  configList, DIGEST, evidenceStores, readReport, REPORT_TYPE, trustedSuites, type ReadReport, type Trust,
+} from "./verification-report";
 import { JSON_TYPE, messageJson, sha256Hex } from "./wire";
 
 export const VERIFICATIONS_PATH = "/api/v1/verifications";
 
 /** Of the decoded report. */
 const REPORT_MAX = 1024 * 1024;
-/** Of the HTTP body: a report slightly over its limit still gets the answer for that. */
-const BODY_MAX = 2 * 1024 * 1024;
+/** Of the HTTP body, which also has the bound evidence. */
+const BODY_MAX = 4 * 1024 * 1024;
 const UINT32_MAX = 0xffff_ffff;
-const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
-const list = (config: string | undefined) =>
-  (config ?? "").split(",").map((entry) => entry.trim()).filter((entry) => entry !== "");
 
 const sha256 = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 
@@ -38,7 +39,7 @@ async function refuseCaller(request: Request, env: Cloudflare.Env): Promise<Resp
   // that the time doesn't tell which one was close.
   const given = await sha256(token);
   let allowed = false;
-  for (const known of await Promise.all(list(env.VERIFICATION_INGEST_TOKENS).map(sha256))) {
+  for (const known of await Promise.all(configList(env.VERIFICATION_INGEST_TOKENS).map(sha256))) {
     if (crypto.subtle.timingSafeEqual(given, known)) allowed = true;
   }
   return allowed ? undefined : errorResponse(403, "forbidden", "the token may not hand in verifications");
@@ -52,10 +53,11 @@ export interface Ingest {
   report_type: string;
   report_digest: string;
   report: Uint8Array<ArrayBuffer>;
+  bindings: EvidenceBindings;
 }
 
 const TEXT_FIELDS = ["submission_id", "run_id", "attempt_id", "report_type", "report_digest"] as const;
-const FIELDS: readonly string[] = [...TEXT_FIELDS, "expected_revision", "report"];
+const FIELDS: readonly string[] = [...TEXT_FIELDS, "expected_revision", "report", "bound_evidence"];
 
 /** The bytes of padded standard base64, if there are 1 to REPORT_MAX of them. */
 function decodeReport(value: unknown): Uint8Array<ArrayBuffer> | undefined {
@@ -68,8 +70,8 @@ const invalidRequest = (detail: string, errors?: ProblemErrorInit[]) =>
   errorResponse(422, "invalid_request", detail, { errors });
 
 async function readIngest(request: Request): Promise<Ingest | Response> {
-  const body = await readBytes(request, BODY_MAX);
-  if (body instanceof Response) return body;
+  const body = await readAtMost(request, BODY_MAX);
+  if (!body) return errorResponse(413, "too_large", `the body must be at most ${String(BODY_MAX)} bytes`);
   let json: unknown;
   try {
     json = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body));
@@ -106,13 +108,22 @@ async function readIngest(request: Request): Promise<Ingest | Response> {
       errors.push({ location: "body.report_digest", message: "is not the digest of the report" });
     }
   }
-  if (!report || errors.length > 0) return invalidRequest("the request is not valid", errors);
-  return { ...(input as unknown as Ingest), report };
+  const bound = readBindings(input.bound_evidence);
+  if (!Array.isArray(bound)) errors.push(bound);
+  if (!report || !Array.isArray(bound) || errors.length > 0) return invalidRequest("the request is not valid", errors);
+  const { submission_id, expected_revision, run_id, attempt_id, report_type, report_digest } = input as unknown as Ingest;
+  const bindings = await evidenceBindings(bound);
+  return { submission_id, expected_revision, run_id, attempt_id, report_type, report_digest, report, bindings };
 }
+
+/** With null for a record from before there were bindings. */
+type StoredRow = RecordRow & { bindings_digest: string | null };
 
 const selectRecord = (env: Cloudflare.Env, { run_id, attempt_id }: Ingest) =>
   env.DB.prepare(
-    `SELECT ${RECORD_COLUMNS} FROM verification_records AS v WHERE v.run_id = ? AND v.attempt_id = ?`,
+    `SELECT ${RECORD_COLUMNS}, b.bindings_digest FROM verification_records AS v
+     LEFT JOIN verification_evidence_bindings AS b ON b.verification_id = v.id
+     WHERE v.run_id = ? AND v.attempt_id = ?`,
   ).bind(run_id, attempt_id);
 
 function recordResponse(row: RecordRow, status: 200 | 201): Response {
@@ -120,12 +131,16 @@ function recordResponse(row: RecordRow, status: 200 | 201): Response {
   return new Response(body, { status, headers: { "Content-Type": JSON_TYPE } });
 }
 
-/** The answer if the attempt already has a record. The digest stands for the bytes of the report. */
-const retryResponse = (row: RecordRow, ingest: Ingest): Response =>
+/**
+ * The answer if the attempt already has a record. The digests stand for the bytes of
+ * the report and for the bindings in any order.
+ */
+const retryResponse = (row: StoredRow, ingest: Ingest): Response =>
   row.submission_id === ingest.submission_id &&
   row.revision === ingest.expected_revision &&
   row.report_type === ingest.report_type &&
-  row.report_digest === ingest.report_digest
+  row.report_digest === ingest.report_digest &&
+  (row.bindings_digest === null ? ingest.bindings.json === UNBOUND : row.bindings_digest === ingest.bindings.digest)
     ? recordResponse(row, 200)
     : errorResponse(409, "conflicting_retry", "this attempt already has another record");
 
@@ -267,7 +282,7 @@ async function tryStore(
   // One batch is one transaction. The insert checks the submission and the catalog
   // again, because they can have changed since they were read. A revision itself
   // never changes.
-  const [inserted, , record, current] = await env.DB.batch([
+  const [inserted, , , record, current] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO verification_records (id, submission_id, submission_revision_id, revision, run_id,
          attempt_id, report_type, report_digest, outcome, shell_channel, shell_version, shell_digest,
@@ -288,7 +303,12 @@ async function tryStore(
       ingest.submission_id, state?.revision_id ?? null, ingest.expected_revision,
       image.platformManifestDigest, catalog?.state ?? null, image.platformManifestDigest,
     ),
-    // Only if the record was stored just now.
+    // This and the next only if the record was stored just now.
+    env.DB.prepare(
+      `INSERT INTO verification_evidence_bindings (verification_id, bindings_json, bindings_digest, created_at)
+       SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM verification_records WHERE id = ?1)
+       ON CONFLICT (verification_id) DO NOTHING`,
+    ).bind(id, ingest.bindings.json, ingest.bindings.digest, now),
     env.DB.prepare(
       `UPDATE catalog_meta SET version = version + 1, updated_at = ?
        WHERE id = 1 AND ? AND EXISTS (SELECT 1 FROM verification_records WHERE id = ?)`,
@@ -296,7 +316,7 @@ async function tryStore(
     selectRecord(env, ingest),
     selectState(env, ingest.submission_id),
   ]);
-  const row = record?.results[0] as RecordRow | undefined;
+  const row = record?.results[0] as StoredRow | undefined;
   if (row) return inserted?.meta.changes === 1 ? recordResponse(row, 201) : retryResponse(row, ingest);
   return refuseState(current?.results[0] as SubmissionState | undefined, ingest);
 }
@@ -307,7 +327,7 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
   const ingest = await readIngest(request);
   if (ingest instanceof Response) return ingest;
 
-  const existing = await selectRecord(env, ingest).first<RecordRow>();
+  const existing = await selectRecord(env, ingest).first<StoredRow>();
   if (existing) return retryResponse(existing, ingest);
 
   if (ingest.report_type !== REPORT_TYPE) {
@@ -318,7 +338,7 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
   try {
     trust = {
       suites: trustedSuites(env.VERIFICATION_TRUSTED_SUITES_JSON),
-      stores: new Set(list(env.VERIFICATION_EVIDENCE_STORES).filter((name) => STORE_NAME.test(name))),
+      stores: evidenceStores(env.VERIFICATION_EVIDENCE_STORES),
     };
   } catch (error) {
     // Not the report's fault, so the caller may try again once it is fixed.
@@ -337,6 +357,11 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
     target.revision !== ingest.expected_revision
   ) {
     return errorResponse(422, "binding_mismatch", "the report is for another run, attempt, submission or revision");
+  }
+  // The IDs in the report are unique, so this also finds one that is bound twice.
+  const { json } = ingest.bindings;
+  if (json !== UNBOUND && json !== canonicalBindings(reportBindings(read.report))) {
+    return errorResponse(422, "evidence_mismatch", "bound_evidence is not exactly the evidence in the report");
   }
   return store(env, ingest, read, trust);
 }

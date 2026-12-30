@@ -23,6 +23,15 @@ import scopeSuite from "./verifier-suites/scope-v0.131.0.json";
 
 export const REPORT_TYPE = MicrofrontendVerificationReportSchema.typeName;
 export const DIGEST = /^sha256:[0-9a-f]{64}$/;
+export const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** The entries of a setting that separates them by commas. */
+export const configList = (config: string | undefined) =>
+  (config ?? "").split(",").map((entry) => entry.trim()).filter((entry) => entry !== "");
+
+/** The stores in VERIFICATION_EVIDENCE_STORES. */
+export const evidenceStores = (config: string | undefined): ReadonlySet<string> =>
+  new Set(configList(config).filter((name) => STORE_NAME.test(name)));
 
 /** What the receiver itself trusts. Never taken from a report. */
 export interface Trust {

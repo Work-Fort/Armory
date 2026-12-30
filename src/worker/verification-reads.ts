@@ -2,15 +2,18 @@
 // Reading verification results: "Reading results" in
 // workfort/armory/v1/verification.proto has the routes, the checks and their order.
 import {
+  EvidenceDownloadUrlResponseSchema,
   GetVerificationResponseSchema,
   ListCandidateRegressionsResponseSchema,
   ListVerificationsResponseSchema,
 } from "@workfort/proto";
 import type { JsonValue } from "@bufbuild/protobuf";
+import { isBound, reportBindings } from "./evidence-bindings";
+import { signingStore, signLink } from "./evidence-signing";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
 import { requirePublisher, type User } from "./session";
 import { baselineOf, LATEST_CANDIDATES, latestFirst, readComparison, summaryJson } from "./verification-records";
-import { parseReport } from "./verification-report";
+import { evidenceStores, parseReport } from "./verification-report";
 import { JSON_TYPE, messageJson, readPaging, sha256Hex } from "./wire";
 
 const UINT32_MAX = 0xffff_ffff;
@@ -166,15 +169,15 @@ async function hasBody(request: Request): Promise<boolean> {
 }
 
 /**
- * POST /api/v1/verifications/{id}/evidence/{evidence_id}/url. `evidence` is as it is
- * in the path. A key in a report doesn't prove whose object it is, and Armory has no
- * bindings from the coordinator yet, so there is no link to any evidence.
+ * POST /api/v1/verifications/{id}/evidence/{evidence_id}/url. `encodedId` is as it is
+ * in the path. A key in a report doesn't prove whose object it is, so only evidence
+ * that the coordinator bound to this record gets a link.
  */
 export async function createEvidenceUrl(
   request: Request,
   env: Cloudflare.Env,
   id: string,
-  evidence: string,
+  encodedId: string,
 ): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
@@ -192,12 +195,33 @@ export async function createEvidenceUrl(
   if (!report) return reportCorrupt();
   let evidenceId: string;
   try {
-    evidenceId = decodeURIComponent(evidence);
+    evidenceId = decodeURIComponent(encodedId);
   } catch {
     return notFound();
   }
-  if (!report.evidence.some((item) => item.id === evidenceId)) return notFound();
-  return errorResponse(409, "evidence_unavailable", "there is no link to this evidence");
+  const evidence = report.evidence.filter((item) => item.id === evidenceId);
+  if (evidence.length === 0) return notFound();
+
+  const unavailable = () => errorResponse(409, "evidence_unavailable", "there is no link to this evidence");
+  const [wanted] = reportBindings({ evidence });
+  const bindings = await env.DB.prepare(
+    "SELECT bindings_json FROM verification_evidence_bindings WHERE verification_id = ?",
+  ).bind(id).first<string>("bindings_json");
+  if (!wanted || bindings === null || !isBound(bindings, wanted)) return unavailable();
+  const store = signingStore(
+    env.VERIFICATION_EVIDENCE_SIGNING_CONFIG_JSON,
+    evidenceStores(env.VERIFICATION_EVIDENCE_STORES),
+    wanted.store,
+  );
+  if (!store) return unavailable();
+  return jsonResponse(
+    messageJson(EvidenceDownloadUrlResponseSchema, {
+      ...(await signLink(store, wanted.key, new Date())),
+      mediaType: wanted.media_type,
+      sizeBytes: BigInt(wanted.size_bytes),
+      digest: wanted.digest,
+    }),
+  );
 }
 
 /** Compared candidate records `v` of published apps, with their baseline `b`. Parameter ?1 is as in LATEST_CANDIDATES. */

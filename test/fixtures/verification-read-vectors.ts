@@ -2,6 +2,7 @@
 // The contract vectors of Work-Fort/Proto v0.161.0, copied unchanged from
 // contract-tests/armory_verification_read_v1.json. Their description says how to read them.
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
+import type { VectorBinding } from "./bound-evidence-vectors";
 import json from "./armory_verification_read_v1.json";
 
 /** A stored result with what Armory takes from its report. */
@@ -54,7 +55,7 @@ type ReadStep =
   | ReadRequest
   | ReadView
   | { id: string; transfer: { app_id: string; owner: number } }
-  | { id: string; follow: string };
+  | { id: string; follow: string; now: string; works: boolean };
 
 interface ReadVectors {
   report_texts: Record<string, string>;
@@ -68,6 +69,7 @@ interface ReadVectors {
       apps: { id: string; owner: number; published_revision_id: string }[];
       submissions: { id: string; app_id: string; submitter: number; status: string; revision: number }[];
       records: Partial<StoredRecord>[];
+      bindings: (VectorBinding & { run_id: string; attempt_id: string })[];
     };
     steps: ReadStep[];
   };

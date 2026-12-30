@@ -8,6 +8,7 @@ import {
 } from "@workfort/proto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/worker/index";
+import { canonicalBindings, evidenceBindings } from "../../src/worker/evidence-bindings";
 import { SEMVER } from "../../src/worker/manifest";
 import { trustedSuites } from "../../src/worker/verification-report";
 import { store, type Ingest } from "../../src/worker/verifications";
@@ -17,7 +18,7 @@ import { parseCatalog } from "../fixtures/scope-catalog";
 import {
   readVectors, storedRecord, type ReadRequest, type ReadView, type StoredRecord,
 } from "../fixtures/verification-read-vectors";
-import { vectorSuites } from "../fixtures/verification-vectors";
+import { VECTOR_STORE, vectorSuites } from "../fixtures/verification-vectors";
 import { addAdmin, block, ORIGIN, send, signIn } from "./client";
 
 const NOW = "2026-12-29T04:00:00.000Z";
@@ -27,6 +28,13 @@ const suitesJson = JSON.stringify(vectorSuites);
 const bindings: Partial<Cloudflare.Env> = {
   VERIFICATION_INGEST_TOKENS: TOKEN,
   VERIFICATION_TRUSTED_SUITES_JSON: suitesJson,
+  VERIFICATION_EVIDENCE_STORES: VECTOR_STORE,
+  VERIFICATION_EVIDENCE_SIGNING_CONFIG_JSON: JSON.stringify({
+    // The path of the vectors' links has the name of the store.
+    [VECTOR_STORE]: {
+      endpoint: "https://storage.example", bucket: VECTOR_STORE, access_key_id: "x", secret_access_key: "x",
+    },
+  }),
 };
 
 /** The report members that Armory reads from a stored record. */
@@ -114,6 +122,7 @@ afterEach(() => {
 describe("reading results", () => {
   const { state, steps } = readVectors.reads;
   const tokens = new Map<number, string>();
+  const links = new Map<string, string>();
   const tokenOf = (user: number | null) => (user === null ? undefined : tokens.get(user));
 
   beforeEach(async () => {
@@ -126,7 +135,13 @@ describe("reading results", () => {
       await addSubmission(id, { app: app_id, submitter, status, revisions });
     }
     for (const { id, owner, published_revision_id } of state.apps) await addApp(id, owner, published_revision_id);
-    for (const record of state.records) await addRecord(record);
+    for (const record of state.records) {
+      await addRecord(record);
+      const { id, run_id, attempt_id } = storedRecord(record);
+      const bound = state.bindings.filter((item) => item.run_id === run_id && item.attempt_id === attempt_id);
+      await env.DB.prepare("INSERT INTO verification_evidence_bindings VALUES (?, ?, 'x', ?)")
+        .bind(id, canonicalBindings(bound), NOW).run();
+    }
   });
 
   const request = ({ caller, credential, method, path, origin, body }: ReadRequest) =>
@@ -138,14 +153,18 @@ describe("reading results", () => {
 
   async function answers(step: ReadRequest) {
     const response = await request(step);
-    // There are no bindings from a coordinator yet, so Proto demands this instead of a link.
-    const isLink = step.path.endsWith("/url") && step.status === 200;
-    const expected = isLink ? { status: 409, code: "evidence_unavailable" } : step;
     const json = await response.json<JsonObject>();
-    expect([step.id, response.status, json.code]).toEqual([step.id, expected.status, expected.code]);
+    expect([step.id, response.status, json.code]).toEqual([step.id, step.status, step.code]);
     if (response.status !== 200) return;
     const { report_text, ...wanted } = step.response ?? {};
-    if (typeof report_text === "string") {
+    if (step.path.endsWith("/url")) {
+      // The vectors have a simpler link: https://storage.example/<store>/<key>?expires=<expires_at>.
+      const { url, ...rest } = json as { url: string } & JsonObject;
+      const { origin, pathname } = new URL(url);
+      const { url: wantedUrl, ...wantedRest } = wanted as { url: string } & JsonObject;
+      expect([step.id, origin + pathname, rest]).toEqual([step.id, wantedUrl.split("?")[0], wantedRest]);
+      links.set(step.id, url);
+    } else if (typeof report_text === "string") {
       const bytes = new TextEncoder().encode(readVectors.report_texts[report_text]);
       wanted.report = btoa(String.fromCharCode(...bytes));
       expect(wire(GetVerificationResponseSchema, json), step.id).toEqual(wanted);
@@ -179,6 +198,7 @@ describe("reading results", () => {
   it("answers every step as Proto demands", async () => {
     let count = 0;
     for (const step of steps) {
+      if ("now" in step) vi.useFakeTimers({ toFake: ["Date"], now: new Date(step.now) });
       if ("transfer" in step) {
         const { app_id, owner } = step.transfer;
         await env.DB.prepare("UPDATE apps SET owner_github_id = ? WHERE id = ?").bind(owner, app_id).run();
@@ -187,12 +207,15 @@ describe("reading results", () => {
       } else if ("path" in step) {
         await answers(step);
       } else {
-        // `follow` opens a signed link, and there is none yet.
-        continue;
+        // The storage counts from the time in the link.
+        const query = new URL(links.get(step.follow) ?? "").searchParams;
+        const signed = (query.get("X-Amz-Date") ?? "").replace(/^(....)(..)(..T..)(..)/, "$1-$2-$3:$4:");
+        const expires = Date.parse(signed) + Number(query.get("X-Amz-Expires")) * 1000;
+        expect([step.id, Date.now() < expires]).toEqual([step.id, step.works]);
       }
       count++;
     }
-    expect([count, steps.length]).toEqual([72, 75]);
+    expect([count, steps.length]).toEqual([75, 75]);
   });
 
   it("is strict about queries, and refuses them before it looks for anything", async () => {
@@ -360,7 +383,7 @@ describe("the catalog", () => {
     const request: Ingest = {
       submission_id: record.submission_id, expected_revision: record.revision, run_id: record.run_id,
       attempt_id: record.attempt_id, report_type: record.report_type, report_digest: record.report_digest,
-      report: new Uint8Array(),
+      report: new Uint8Array(), bindings: await evidenceBindings([]),
     };
     const read = { report: fromJson(MicrofrontendVerificationReportSchema, json), text: JSON.stringify(json) };
     return store({ ...env, DB: db }, request, read, trust);
