@@ -18,5 +18,11 @@ declare namespace Cloudflare {
     GITHUB_CLIENT_SECRET?: string;
     /** Numeric GitHub user IDs of the first admins, separated by commas. */
     ADMIN_GITHUB_IDS?: string;
+    /** Bearer tokens that may hand in verifications, separated by commas. Without one, all are refused. */
+    VERIFICATION_INGEST_TOKENS?: string;
+    /** More trusted verifier suites: a JSON array of MicrofrontendVerificationSuite. */
+    VERIFICATION_TRUSTED_SUITES_JSON?: string;
+    /** Names of the stores that may hold evidence, separated by commas. Without one, no report with evidence is taken. */
+    VERIFICATION_EVIDENCE_STORES?: string;
   }
 }
