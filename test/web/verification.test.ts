@@ -211,7 +211,9 @@ describe("the regressions page", () => {
 
   it("names the new warnings in the queue", async () => {
     const codes = ["verification_missing", "verification_failed", "verification_inconclusive", "candidate_regression"];
-    serve(() => [200, { items: [{ submission: { id: "sub_1", app: exampleManifest() }, warnings: codes.map((code) => ({ code, message: "x" })) }], total: 1, page: 1, limit: 25 }]);
+    // One in each row, because a row shows only its first ones.
+    const items = codes.map((code) => ({ submission: { id: code, app: exampleManifest() }, warnings: [{ code, message: "x" }] }));
+    serve(() => [200, { items, total: items.length, page: 1, limit: 25 }]);
     const page = show("armory-queue");
     await find(page, "table");
     expect(textsOf(page, "td void-badge")).toEqual(["Not verified", "Verification failed", "Verification inconclusive", "Candidate regression"]);

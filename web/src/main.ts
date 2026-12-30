@@ -8,6 +8,7 @@ import "@voidable/ui/components/card";
 import "@voidable/ui/components/checkbox";
 import "@voidable/ui/components/code";
 import "@voidable/ui/components/dialog";
+import "@voidable/ui/components/dropdown-menu";
 import "@voidable/ui/components/dropzone";
 import "@voidable/ui/components/field";
 import "@voidable/ui/components/input";

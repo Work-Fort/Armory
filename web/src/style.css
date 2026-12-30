@@ -30,11 +30,37 @@ void-shell > void-nav-bar {
 }
 
 .admin-nav {
-  overflow-x: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-1);
+  min-width: 0;
 }
 
-.admin-nav a {
-  flex: none;
+/* The links give way on a very small screen, so that the menu is always in view. */
+.admin-nav void-nav-links {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The page is in the menu: its button looks like the link to the current page. */
+.overflow-menu void-button[aria-current],
+.overflow-menu void-dropdown-menu-item[aria-current] {
+  background: var(--void-item-surface-selected);
+  color: var(--void-item-ink-selected);
+}
+
+.overflow-menu void-button[aria-current] {
+  box-shadow: inset 0 calc(-1 * var(--void-item-border-width-selected)) 0 0 var(--void-item-border-selected);
+}
+
+.overflow-menu void-dropdown-menu-item[aria-current] {
+  box-shadow: inset var(--void-item-border-width-selected) 0 0 var(--void-item-border-selected);
+}
+
+@media (forced-colors: active) {
+  .overflow-menu [aria-current] {
+    border: var(--void-item-border-width-selected) solid Highlight;
+  }
 }
 
 .muted {
@@ -75,16 +101,21 @@ code {
 }
 
 .pills,
-.links,
-.checks {
+.links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--void-space-2);
 }
 
-.links,
+.links {
+  gap: var(--void-space-2) var(--void-space-5);
+}
+
+/* A column takes over a fifth of the row, so there are never more than four. */
 .checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(max(12rem, 21%), 100%), 1fr));
   gap: var(--void-space-2) var(--void-space-5);
 }
 
@@ -427,6 +458,13 @@ armory-submit form {
   cursor: pointer;
 }
 
+.import summary:focus-visible,
+.report summary:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: var(--void-focus-ring-offset);
+  border-radius: var(--void-control-radius);
+}
+
 /* Admin */
 
 .app-link {
@@ -505,7 +543,44 @@ armory-queue void-segmented-control {
   }
 }
 
+@media (any-pointer: coarse) {
+  .back,
+  .app-link,
+  .import summary,
+  .report summary {
+    min-block-size: var(--void-hit-target);
+    align-content: center;
+  }
+
+  .back {
+    display: inline-block;
+  }
+}
+
 @media (max-width: 40rem) {
+  /* Signed in, the links in the menu leave room for the rest on one line. */
+  void-nav-bar[data-one-line] void-nav-links {
+    order: 0;
+    flex: 0 1 auto;
+    margin-inline: 0;
+    padding-inline: 0;
+    mask-image: none;
+  }
+
+  .admin-nav a {
+    padding-inline: var(--void-space-2);
+  }
+
+  .review-head {
+    flex-wrap: wrap;
+    align-items: start;
+    gap: var(--void-space-3) var(--void-space-4);
+  }
+
+  .review-head > div {
+    flex-basis: 60%;
+  }
+
   .copy-row,
   .submission {
     flex-wrap: wrap;

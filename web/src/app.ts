@@ -2,6 +2,7 @@
 // The frame around every page: the header, and the page that belongs to the path.
 import { html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
+import { overflowMenu } from "./lib/overflow";
 import { navigate, router, startRouter } from "./lib/router";
 import { session, takeReturn } from "./lib/session";
 import { empty, signInButton, View } from "./lib/view";
@@ -22,8 +23,12 @@ function page(path: string) {
     html`<void-button><a href="/">Browse apps</a></void-button>`)}</void-page>`;
 }
 
+/** Where only one link fits beside the name and the menu. The same width as in style.css. */
+const NARROW = "(max-width: 40rem)";
+
 export class ArmoryApp extends View<{ signOutError: boolean }> {
   protected state = { signOutError: false };
+  private readonly narrow = matchMedia(NARROW);
   private readonly changed = () => { this.requestUpdate(); };
 
   override connectedCallback(): void {
@@ -31,6 +36,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     startRouter();
     router.addEventListener("change", this.changed);
     session.addEventListener("change", this.changed);
+    this.narrow.addEventListener("change", this.changed);
     void session.refresh().then(() => {
       const path = session.user && location.pathname === "/" ? takeReturn() : undefined;
       if (path !== undefined) navigate(path, { replace: true });
@@ -41,6 +47,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     super.disconnectedCallback();
     router.removeEventListener("change", this.changed);
     session.removeEventListener("change", this.changed);
+    this.narrow.removeEventListener("change", this.changed);
   }
 
   private readonly signOut = () => {
@@ -53,24 +60,32 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
   protected override render() {
     const path = location.pathname.replace(/(.)\/$/, "$1");
     const { user, known } = session;
-    const link = (href: string, label: string, current = path === href) =>
-      html`<a href=${href} aria-current=${current ? "page" : nothing}>${label}</a>`;
+    const to = (href: string, label: string, current = path === href) => ({ href, label, current });
+    const submit = to("/submit", "Submit");
+    // The name, two links and the menu are four controls. A narrow header has room for one link.
+    const isShort = user !== undefined && this.narrow.matches;
+    const links = [to("/", "Apps", path === "/" || path.startsWith("/apps/")), ...(isShort ? [] : [submit])];
+    const more = [
+      ...(isShort ? [submit] : []),
+      to("/my-submissions", "My submissions"),
+      ...(user?.isAdmin ? [to("/admin", "Admin", path === "/admin" || path.startsWith("/admin/"))] : []),
+    ];
     // Another page, search or user starts a page afresh. Only the catalog follows its own search.
     const key = [path, path === "/" ? "" : location.search, known, user?.githubUserId, user?.isAdmin, user?.isBlocked].join(" ");
     return html`
       <void-shell>
-        <void-nav-bar sticky aria-label="Primary">
+        <void-nav-bar sticky aria-label="Primary" ?data-one-line=${user !== undefined}>
           <void-brand><a href="/">WorkFort Armory</a></void-brand>
           <void-nav-links>
-            ${link("/", "Apps", path === "/" || path.startsWith("/apps/"))}
-            ${link("/submit", "Submit")}
-            ${user ? link("/my-submissions", "My submissions") : nothing}
-            ${user?.isAdmin ? link("/admin", "Admin", path === "/admin" || path.startsWith("/admin/")) : nothing}
+            ${links.map(({ href, label, current }) => html`<a href=${href} aria-current=${current ? "page" : nothing}>${label}</a>`)}
           </void-nav-links>
           <void-spacer></void-spacer>
           ${!known ? nothing : user
             ? html`<span class="user">${user.githubLogin}</span>
-                <void-button size="sm" variant="ghost" @click=${this.signOut}>${this.state.signOutError ? "Sign out failed, try again" : "Sign out"}</void-button>`
+                ${overflowMenu("More actions", more, {
+                  label: this.state.signOutError ? "Sign out failed, try again" : "Sign out",
+                  run: this.signOut,
+                })}`
             : signInButton()}
         </void-nav-bar>
         <main>${keyed(path === "/" ? "/" : key, page(path))}</main>
