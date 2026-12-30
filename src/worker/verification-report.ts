@@ -19,7 +19,8 @@ import {
   type MicrofrontendVerificationSuite,
   type MicrofrontendVerifier,
 } from "@workfort/proto";
-import scopeSuite from "./verifier-suites/scope-v0.131.0.json";
+import scopeSuite100 from "./verifier-suites/scope-v0.131.0.json";
+import scopeSuite110 from "./verifier-suites/scope-v0.151.0.json";
 
 export const REPORT_TYPE = MicrofrontendVerificationReportSchema.typeName;
 export const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -115,7 +116,7 @@ export function trustedSuites(config?: string): Map<string, MicrofrontendVerific
   const more: unknown = config?.trim() ? JSON.parse(config) : [];
   if (!Array.isArray(more)) throw new Error("the trusted suites must be a JSON array");
   const suites = new Map<string, MicrofrontendVerificationSuite>();
-  for (const json of [scopeSuite, ...(more as JsonValue[])]) {
+  for (const json of [scopeSuite100, scopeSuite110, ...(more as JsonValue[])]) {
     const suite = fromJson(MicrofrontendVerificationSuiteSchema, json);
     if (!validSuite(suite)) throw new Error(`the trusted suite ${suite.suiteDigest} is not valid`);
     const known = suites.get(suite.suiteDigest);

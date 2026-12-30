@@ -1,14 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
-import { MicrofrontendVerificationSuiteSchema, VerificationOutcome } from "@workfort/proto";
+import { MicrofrontendVerificationSuiteSchema, VerificationFindingKind, VerificationOutcome } from "@workfort/proto";
 import { describe, expect, it } from "vitest";
-import scopeSuite from "../../src/worker/verifier-suites/scope-v0.131.0.json";
+import scopeSuite100 from "../../src/worker/verifier-suites/scope-v0.131.0.json";
+import scopeSuite110 from "../../src/worker/verifier-suites/scope-v0.151.0.json";
 import {
   deriveOutcome, parseReport, readReport, trustedSuites, validSuite, type Trust,
 } from "../../src/worker/verification-report";
 import { changedReport, VECTOR_STORE, vectors, vectorSuites, type Change } from "../fixtures/verification-vectors";
 
-const SCOPE_DIGEST = "sha256:97bca0adf56956d96bd8b0f228e59b924b875904ae3451c1f3c376bdb456ed13";
+const SCOPE_SUITES = [
+  {
+    release: "v0.131.0",
+    version: "1.0.0",
+    digest: "sha256:97bca0adf56956d96bd8b0f228e59b924b875904ae3451c1f3c376bdb456ed13",
+    suite: scopeSuite100,
+  },
+  {
+    release: "v0.151.0",
+    version: "1.1.0",
+    digest: "sha256:8bf85f953924fb21768d27a9f88a672157eade01c8ac2c1ea04fadf350729422",
+    suite: scopeSuite110,
+  },
+];
+const SCOPE_DIGESTS = SCOPE_SUITES.map(({ digest }) => digest);
 const trust: Trust = { suites: trustedSuites(JSON.stringify(vectorSuites)), stores: new Set([VECTOR_STORE]) };
 
 const read = (json: JsonValue, trusted = trust) =>
@@ -23,6 +38,41 @@ const base = vectors.base_report as unknown as {
   findings?: JsonValue[];
 };
 
+/** A report of a pass in which every case of one of Scope's own suites ran. */
+function scopeReport({ version, digest, suite }: (typeof SCOPE_SUITES)[number]): JsonObject {
+  const cases = suite.mandatory_cases.map(({ case_id, check }) => ({
+    id: case_id,
+    check,
+    origin: "VERIFICATION_CASE_ORIGIN_SUITE",
+    status: "VERIFICATION_CASE_STATUS_PASSED",
+    viewport_width: case_id.startsWith("phone") ? 390 : 1440,
+    viewport_height: 900,
+  }));
+  const evidence = suite.mandatory_cases.flatMap(({ case_id, evidence_kinds }) =>
+    evidence_kinds.map((kind) => ({
+      id: `${case_id}/${kind}`,
+      kind,
+      case_id,
+      object: {
+        store: VECTOR_STORE, key: `run/${case_id}/${kind}`, digest, size_bytes: "1", media_type: "text/plain",
+      },
+    })),
+  );
+  const report: JsonObject = {
+    ...(changedReport([{ path: ["subject", "journeys_digest"] }]) as JsonObject),
+    mandatory_cases: suite.mandatory_cases,
+    cases,
+    evidence,
+    findings: [],
+    missing_coverage: [
+      { check: "source", reason: "MISSING_COVERAGE_REASON_SOURCE_UNAVAILABLE" },
+      { check: "journeys", reason: "MISSING_COVERAGE_REASON_NOT_DECLARED" },
+    ],
+  };
+  Object.assign(report.verifier as JsonObject, { suite_version: version, suite_digest: digest });
+  return report;
+}
+
 describe("suites", () => {
   const parse = (suite: JsonValue) => fromJson(MicrofrontendVerificationSuiteSchema, suite);
 
@@ -30,25 +80,32 @@ describe("suites", () => {
     expect(validSuite(parse(suite))).toBe(valid);
   });
 
-  it("trusts the suite of Scope v0.131.0 without any configuration", () => {
-    const suite = parse(scopeSuite);
-    expect(validSuite(suite)).toBe(true);
-    expect([suite.suiteVersion, suite.suiteDigest]).toEqual(["1.0.0", SCOPE_DIGEST]);
-    for (const config of [undefined, "", " ", "[]"]) {
-      expect([...trustedSuites(config).keys()]).toEqual([SCOPE_DIGEST]);
-    }
+  it.each(SCOPE_SUITES)("has the suite of Scope $release built in", ({ version, digest, suite }) => {
+    const parsed = parse(suite);
+    expect(validSuite(parsed)).toBe(true);
+    expect([parsed.suiteVersion, parsed.suiteDigest]).toEqual([version, digest]);
+    expect(parsed.mandatoryCases).toHaveLength(44);
+    expect(parsed.sharedPackages).toEqual(["@voidable/ui", "@voidable/theme"]);
+    expect(trustedSuites().get(digest)).toEqual(parsed);
   });
 
-  it("adds configured suites, also one that is built in", () => {
-    const digests = [...trustedSuites(JSON.stringify([...vectorSuites, scopeSuite])).keys()];
-    expect(digests).toEqual([SCOPE_DIGEST, ...vectorSuites.map((suite) => suite.suite_digest)]);
+  it.each([undefined, "", " ", "[]"])("trusts only the built-in suites with the configuration %j", (config) => {
+    expect([...trustedSuites(config).keys()]).toEqual(SCOPE_DIGESTS);
+  });
+
+  it("adds configured suites, also those that are built in", () => {
+    const digests = [...trustedSuites(JSON.stringify([...vectorSuites, scopeSuite100, scopeSuite110])).keys()];
+    expect(digests).toEqual([...SCOPE_DIGESTS, ...vectorSuites.map((suite) => suite.suite_digest)]);
   });
 
   it.each<[string, string]>([
     ["text that isn't JSON", "{"],
     ["an object", JSON.stringify(vectorSuites[0])],
     ["an unknown field", JSON.stringify([{ ...vectorSuites[0], extra: 1 }])],
-    ["another suite with a built-in digest", JSON.stringify([{ ...vectorSuites[0], suite_digest: SCOPE_DIGEST }])],
+    ...SCOPE_SUITES.map(({ version, digest }): [string, string] => [
+      `another suite with the built-in digest of ${version}`,
+      JSON.stringify([{ ...vectorSuites[0], suite_digest: digest }]),
+    ]),
     ...vectors.suites.filter(({ valid }) => !valid).map(({ id, suite }): [string, string] => [id, JSON.stringify([suite])]),
   ])("refuses a configuration with %s", (_, config) => {
     expect(() => trustedSuites(config)).toThrow();
@@ -134,40 +191,32 @@ describe("reports", () => {
     expect(problem([], { ...trust, suites: trustedSuites() })).toMatch(/trusted suite/);
   });
 
-  it("takes a complete report of Scope's own suite, and not a pass without the phone", () => {
-    const cases = scopeSuite.mandatory_cases.map(({ case_id, check }) => ({
-      id: case_id,
-      check,
-      origin: "VERIFICATION_CASE_ORIGIN_SUITE",
-      status: "VERIFICATION_CASE_STATUS_PASSED",
-      viewport_width: case_id.startsWith("phone") ? 390 : 1440,
-      viewport_height: 900,
-    }));
-    const evidence = scopeSuite.mandatory_cases.flatMap(({ case_id, evidence_kinds }) =>
-      evidence_kinds.map((kind) => ({
-        id: `${case_id}/${kind}`,
-        kind,
-        case_id,
-        object: {
-          store: VECTOR_STORE, key: `run/${case_id}/${kind}`, digest: SCOPE_DIGEST, size_bytes: "1", media_type: "text/plain",
-        },
-      })),
-    );
-    const report: JsonObject = {
-      ...(changedReport([{ path: ["subject", "journeys_digest"] }]) as JsonObject),
-      mandatory_cases: scopeSuite.mandatory_cases,
-      cases,
-      evidence,
-      findings: [],
-      missing_coverage: [
-        { check: "source", reason: "MISSING_COVERAGE_REASON_SOURCE_UNAVAILABLE" },
-        { check: "journeys", reason: "MISSING_COVERAGE_REASON_NOT_DECLARED" },
-      ],
-    };
-    (report.verifier as JsonObject).suite_digest = SCOPE_DIGEST;
-    const builtIn = { ...trust, suites: trustedSuites() };
+  const builtIn = { ...trust, suites: trustedSuites() };
+
+  it.each(SCOPE_SUITES)("takes a complete report of suite $version, and not a pass without the phone", (scope) => {
+    const report = scopeReport(scope);
     expect(read(report, builtIn)).toHaveProperty("report");
-    report.cases = cases.map((c) => ({ ...c, viewport_width: 1440 }));
+    report.cases = (report.cases as JsonObject[]).map((c) => ({ ...c, viewport_width: 1440 }));
     expect(read(report, builtIn)).toEqual({ problem: "outcome is not the one that follows from the report" });
+  });
+
+  it("takes a pass of suite 1.1.0 that has visual suggestions", () => {
+    const [, scope] = SCOPE_SUITES;
+    if (!scope) throw new Error("suite 1.1.0 is missing");
+    const report = scopeReport(scope);
+    const [first] = report.cases as { id: string }[];
+    report.findings = ["low_contrast", "focus_not_visible"].map((code) => ({
+      kind: "VERIFICATION_FINDING_KIND_VISUAL_SUGGESTION",
+      code,
+      message: `Suggestion: ${code}`,
+      case_id: first?.id ?? "",
+    }));
+    const parsed = parseReport(report);
+    expect(parsed?.findings.map(({ kind, code }) => [kind, code])).toEqual([
+      [VerificationFindingKind.VISUAL_SUGGESTION, "low_contrast"],
+      [VerificationFindingKind.VISUAL_SUGGESTION, "focus_not_visible"],
+    ]);
+    expect(parsed && deriveOutcome(parsed, builtIn)).toEqual({ outcome: VerificationOutcome.PASSED });
+    expect(read(report, builtIn)).toHaveProperty("report");
   });
 });
