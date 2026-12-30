@@ -94,8 +94,9 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 `POST /api/v1/verifications` takes the verification report of a submission's revision from the service that coordinated the run. The bodies, the checks and their order are in `workfort/armory/v1/verification.proto` of [Proto](https://github.com/Work-Fort/Proto).
 
 - **Access** needs `Authorization: Bearer <token>` with one of `VERIFICATION_INGEST_TOKENS`. A session never counts, and no `Origin` is needed.
-- **Reports** are checked in `src/worker/verification-report.ts`, which works out the outcome itself. The body may have 2 MiB, the decoded report 1 MiB.
+- **Reports** are checked in `src/worker/verification-report.ts`, which works out the outcome itself. The body may have 4 MiB, or it gets a 413 `too_large`. The decoded report may have 1 MiB, or it gets a 422 `invalid_request`.
 - **Records** in `verification_records` are append-only. A record counts only for its own revision and approves nothing.
+- **Bound evidence** (`src/worker/evidence-bindings.ts`) is optional. In `bound_evidence` the coordinator lists the stored objects that it checked itself: exactly those in the report in any order, or none. Anything else is a 422 `evidence_mismatch`. The list is stored with the record in `verification_evidence_bindings`, which is append-only too, and a retry with another list is a 409 `conflicting_retry`. So it can't be added later.
 - **Trusted suites** are the ones in `src/worker/verifier-suites/`, copied unchanged from Scope's releases, and those in `VERIFICATION_TRUSTED_SUITES_JSON`.
 
 Results are read with a session, never with an ingest token:
@@ -104,9 +105,10 @@ Results are read with a session, never with an ingest token:
 |---|---|
 | `GET /api/v1/submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The results of a submission, latest first |
 | `GET /api/v1/verifications/{id}` | One result with the exact bytes of its report, or 500 `report_corrupt` if they no longer have the recorded digest |
-| `POST /api/v1/verifications/{id}/evidence/{evidence_id}/url` | 409 `evidence_unavailable`, until the coordinator hands in which objects belong to an attempt |
+| `POST /api/v1/verifications/{id}/evidence/{evidence_id}/url` | A link to one piece of evidence that works for 5 minutes, or 409 `evidence_unavailable` if it isn't bound or its store can't be signed for |
 
 - **Who may read**: admins, and the current owner. That is the app's owner for an approved submission, and the submitter for any other. Everybody else gets the same 404 as for an unknown ID. `Submission.verifications` follows the same rule in every response.
+- **Evidence links** (`src/worker/evidence-signing.ts`) lead directly to the storage, such as R2, with an AWS Signature Version 4 in the query. Armory never passes the bytes on, and neither stores nor logs a link.
 - **The catalog** has the latest stable result for each platform build of the published revision, as `verification` (`src/worker/verification-records.ts`). It has no text from the report. A result whose platform or versions don't have their exact form is left out, and an older one never takes its place.
 - **The catalog's version** goes up in the transaction that stores a result, and only if the result changes what the catalog says.
 
@@ -136,6 +138,21 @@ Verification has its own, set the same way:
 
 - `VERIFICATION_INGEST_TOKENS`: the accepted bearer tokens, separated by commas. To rotate one, add the new token, switch the caller, then remove the old one. Without any, every request is refused.
 - `VERIFICATION_EVIDENCE_STORES`: names of the stores that may hold evidence, separated by commas. Without it, every report with evidence is refused.
+- `VERIFICATION_EVIDENCE_SIGNING_CONFIG_JSON` (optional): a JSON object with the stores that Armory can sign evidence links for. Use a key that can only read the bucket. A store that is missing here or in `VERIFICATION_EVIDENCE_STORES`, or whose entry is not valid, gives no links.
+
+  ```json
+  {
+    "verification-evidence": {
+      "endpoint": "https://<account ID>.r2.cloudflarestorage.com",
+      "bucket": "<bucket>",
+      "region": "auto",
+      "access_key_id": "<access key ID>",
+      "secret_access_key": "<secret access key>"
+    }
+  }
+  ```
+
+  `endpoint` is only the origin, without the bucket. `region` may be left out, and is then `auto`.
 - `VERIFICATION_TRUSTED_SUITES_JSON` (optional): a JSON array of further `MicrofrontendVerificationSuite` objects. If it is not valid, new reports get a 503.
 
 ## License

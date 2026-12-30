@@ -1,70 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { sha256Hex } from "../../src/worker/wire";
 import { exampleManifest } from "../fixtures/example-app";
-import { VECTOR_STORE, vectors, vectorSuites, type VectorSubmission } from "../fixtures/verification-vectors";
-import { addAdmin, send, signIn, type SendOptions } from "./client";
+import { VECTOR_STORE, vectors, type VectorSubmission } from "../fixtures/verification-vectors";
+import { addAdmin, send, signIn } from "./client";
+import {
+  base64, bindings, digestOf, padded, PATH, post, putSubmission, racing, refused, storedManifest, TOKEN,
+  verificationOf, type Body, type Verification,
+} from "./ingest";
 
-const PATH = "/api/v1/verifications";
-const NOW = "2026-12-29T04:00:00.000Z";
-const TOKEN = "test-token-1";
 const MIB = 1024 * 1024;
 
-const bindings: Partial<Cloudflare.Env> = {
-  VERIFICATION_INGEST_TOKENS: TOKEN,
-  VERIFICATION_EVIDENCE_STORES: VECTOR_STORE,
-  VERIFICATION_TRUSTED_SUITES_JSON: JSON.stringify(vectorSuites),
-};
-
-type Body = Record<string, unknown>;
-interface Verification {
-  id: string;
-  created_at: string;
-  outcome: string;
-  shell_channel: string;
-}
-
-const post = (json: unknown, { headers, bindings: more, ...options }: SendOptions = {}) =>
-  send(PATH, {
-    method: "POST",
-    origin: null,
-    json,
-    headers: { Authorization: `Bearer ${TOKEN}`, ...headers },
-    bindings: { ...bindings, ...more },
-    ...options,
-  });
-
-async function refused(response: Promise<Response>, status: number, code: string) {
-  const answer = await response;
-  const problem = await answer.json<{ code: string; detail: string }>();
-  expect([answer.status, problem.code], JSON.stringify(problem)).toEqual([status, code]);
-  return problem;
-}
-
-async function verificationOf(response: Promise<Response>, status = 201): Promise<Verification> {
-  const answer = await response;
-  const text = await answer.text();
-  expect(answer.status, text).toBe(status);
-  return (JSON.parse(text) as { verification: Verification }).verification;
-}
-
-const digestOf = async (data: string | Uint8Array<ArrayBuffer>) => `sha256:${await sha256Hex(data)}`;
-
-function base64(bytes: Uint8Array): string {
-  let text = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
-
 const count = () => env.DB.prepare("SELECT count(*) AS n FROM verification_records").first<number>("n");
-
-/**
- * The vectors name a submission's image beside its manifest. Armory reads it from
- * the manifest, so it is put in there, and the reports get the new digest.
- */
-const storedManifest = ({ manifest, image }: VectorSubmission) =>
-  JSON.stringify({ ...(JSON.parse(manifest) as object), container: { image } });
 
 const allSubmissions = [
   ...vectors.ingest.submissions,
@@ -79,23 +26,6 @@ async function withStoredDigests(text: string): Promise<string> {
   return result;
 }
 
-async function putSubmission(submission: VectorSubmission) {
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status,
-         latest_revision, created_at, updated_at) VALUES (?1, ?1, 1, 'x', ?2, ?3, ?4, ?4)
-       ON CONFLICT (id) DO UPDATE SET status = ?2, latest_revision = ?3`,
-    ).bind(submission.id, submission.status, submission.revision, NOW),
-    env.DB.prepare(
-      `INSERT INTO submission_revisions (id, submission_id, revision_number, manifest_json, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).bind(
-      `rev_${submission.id}_${String(submission.revision)}`, submission.id, submission.revision,
-      storedManifest(submission), NOW,
-    ),
-  ]);
-}
-
 const setStatus = (status: string) =>
   env.DB.prepare("UPDATE submissions SET status = ? WHERE id = 'sub_1'").bind(status).run();
 
@@ -107,12 +37,6 @@ function insertBytes(bytes: Uint8Array<ArrayBuffer>, { after, hex }: { after: st
   const at = new TextEncoder().encode(text.slice(0, text.indexOf(after) + after.length)).length;
   const added = (hex.match(/../g) ?? []).map((byte) => parseInt(byte, 16));
   return new Uint8Array([...bytes.subarray(0, at), ...added, ...bytes.subarray(at)]);
-}
-
-function padded(bytes: Uint8Array<ArrayBuffer>, size: number) {
-  const result = new Uint8Array(size).fill(0x20);
-  result.set(bytes);
-  return result;
 }
 
 async function stepBody(step: Step): Promise<Body> {
@@ -247,21 +171,6 @@ describe("records", () => {
     expect(new Set(ids).size).toBe(1);
   });
 
-  /** Runs `change` after the submission was read and before the transaction. */
-  const racing = (change: () => Promise<unknown>): D1Database =>
-    new Proxy(env.DB, {
-      get(db, key) {
-        if (key === "batch") {
-          return async (statements: D1PreparedStatement[]) => {
-            await change();
-            return db.batch(statements);
-          };
-        }
-        const value: unknown = Reflect.get(db, key);
-        return typeof value === "function" ? (value.bind(db) as unknown) : value;
-      },
-    });
-
   it("checks the attempt and the submission again in the transaction", async () => {
     await putSubmission(first);
     const [same, other] = [await attempt("att_1"), await attempt("att_1", "CANDIDATE")];
@@ -364,8 +273,33 @@ describe("requests", () => {
     expect(await count()).toBe(0);
   });
 
-  it("refuses a body over 2 MiB", async () => {
-    await refused(post(undefined, { body: " ".repeat(2 * MIB + 1) }), 413, "body_too_large");
+  it("counts the bytes of the body that arrive, up to 4 MiB", async () => {
+    await putSubmission(first);
+    const body = " ".repeat(4 * MIB + 1);
+    await refused(post(undefined, { body }), 413, "too_large");
+    await refused(post(undefined, { body, headers: { "Content-Length": "10" } }), 413, "too_large");
+    await refused(post(undefined, { body: body.slice(1) }), 422, "invalid_request");
+    // The credential comes first.
+    await refused(post(undefined, { body, headers: { Authorization: "Bearer wrong" } }), 403, "forbidden");
+    // Too much is announced, but not sent.
+    const headers = { "Content-Length": String(5 * MIB) };
+    await verificationOf(post(undefined, { body: JSON.stringify(await bodyOf("first")), headers }));
+  });
+
+  it("stops reading a body that is too large", async () => {
+    let [chunks, cancelled] = [0, false];
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunks++;
+        // Far more than the limit, but not endless if nobody stops it.
+        if (chunks > 64) controller.close();
+        else controller.enqueue(new Uint8Array(MIB).fill(0x20));
+      },
+      cancel() { cancelled = true; },
+    });
+    await refused(post(undefined, { body }), 413, "too_large");
+    expect(cancelled).toBe(true);
+    expect(chunks).toBeLessThan(8);
   });
 
   it("takes evidence only in a configured store", async () => {
