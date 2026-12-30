@@ -87,6 +87,15 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 - **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`.
 - **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused. So is an organization, because it can't sign in.
 
+## Verification API
+
+`POST /api/v1/verifications` takes the verification report of a submission's revision from the service that coordinated the run. The bodies, the checks and their order are in `workfort/armory/v1/verification.proto` of [Proto](https://github.com/Work-Fort/Proto).
+
+- **Access** needs `Authorization: Bearer <token>` with one of `VERIFICATION_INGEST_TOKENS`. A session never counts, and no `Origin` is needed.
+- **Reports** are checked in `src/worker/verification-report.ts`, which works out the outcome itself. The body may have 2 MiB, the decoded report 1 MiB.
+- **Records** in `verification_records` are append-only. A record counts only for its own revision and approves nothing.
+- **Trusted suites** are the ones in `src/worker/verifier-suites/`, copied unchanged from Scope's releases, and those in `VERIFICATION_TRUSTED_SUITES_JSON`.
+
 ## Local sign-in
 
 To sign in locally, create a GitHub OAuth app with the callback URL `http://localhost:8787/auth/github/callback` and put `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_IDS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
@@ -99,6 +108,12 @@ Sign-in needs three Worker secrets, set once with `wrangler secret put <name> --
 
 - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`: the GitHub OAuth app, with the callback URL `https://apps.workfort.dev/auth/github/callback`.
 - `ADMIN_GITHUB_IDS`: numeric GitHub user IDs of the first admins, separated by commas.
+
+Verification has its own, set the same way:
+
+- `VERIFICATION_INGEST_TOKENS`: the accepted bearer tokens, separated by commas. To rotate one, add the new token, switch the caller, then remove the old one. Without any, every request is refused.
+- `VERIFICATION_EVIDENCE_STORES`: names of the stores that may hold evidence, separated by commas. Without it, every report with evidence is refused.
+- `VERIFICATION_TRUSTED_SUITES_JSON` (optional): a JSON array of further `MicrofrontendVerificationSuite` objects. If it is not valid, new reports get a 503.
 
 ## License
 

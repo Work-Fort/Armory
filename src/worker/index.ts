@@ -4,6 +4,7 @@ import { deleteUnusedIcons, iconPreview } from "./icons";
 import { publicApi } from "./public-api";
 import { privateApi } from "./private-api";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
+import { verificationsApi } from "./verifications";
 
 /** Paths that are never the SPA's. Keep run_worker_first in wrangler.toml in step. */
 const WORKER_PATHS = /^\/(?:catalog\.json$|(?:api|auth|icons|assets)\/)/;
@@ -26,7 +27,7 @@ async function route(
   // Its 404 is also the answer to everybody who may not see an unpublished icon.
   if (open) return (open.status === 404 && (await iconPreview(request, env))) || open;
 
-  const response = await privateApi(request, env);
+  const response = (await verificationsApi(request, env)) ?? (await privateApi(request, env));
   if (response) return response;
 
   // /assets/ is here because a request for an existing file never gets this
