@@ -143,8 +143,6 @@ function comparison(candidate: ReturnType<typeof summaryOf>, baseline?: ReturnTy
   return { candidate, baseline, result };
 }
 
-export const isRegression = (result: string) => result === "passed_to_failed" || result === "passed_to_inconclusive";
-
 /** The comparisons of a revision, in the order of its summaries. */
 export function readComparisons(summaries: ReturnType<typeof readSummaries>, baselines: string) {
   const byCandidate = JSON.parse(baselines) as Record<string, StoredSummary | undefined>;

@@ -99,6 +99,41 @@ export const statusBadge = (status: string) => {
   return html`<void-badge size="sm" color=${color}>${status}</void-badge>`;
 };
 
+const badge = (labels: Record<string, readonly [label: string, color: string]>, value: string, unknown: string) => {
+  const [label, color] = (Object.hasOwn(labels, value) ? labels[value] : undefined) ?? [unknown, "default"];
+  return html`<void-badge size="sm" color=${color}>${label}</void-badge>`;
+};
+
+/** How a verification went. An outcome that this page doesn't know is no pass. */
+export const outcomeBadge = (outcome: string) =>
+  badge({ passed: ["Passed", "success"], failed: ["Failed", "error"], inconclusive: ["Inconclusive", "warning"] }, outcome, "Unknown");
+
+/** How a candidate shell did in comparison with the stable one. */
+export const comparisonBadge = (result: string) =>
+  badge(
+    {
+      passed_to_failed: ["Regressed: failed", "error"],
+      passed_to_inconclusive: ["Regressed: inconclusive", "warning"],
+      unchanged: ["Unchanged", "success"],
+      baseline_not_passed: ["Baseline did not pass", "default"],
+      not_compared: ["Not compared", "default"],
+    },
+    result,
+    "Unknown",
+  );
+
+const COVERAGE_LABELS: Record<string, string> = {
+  source: "Source checks (voidable check) did not run",
+  journeys: "No app journeys declared",
+  other: "Other checks did not run",
+};
+
+/** What a verification left out. */
+export const coverageLabel = (check: string) =>
+  (Object.hasOwn(COVERAGE_LABELS, check) ? COVERAGE_LABELS[check] : undefined) ?? `Check did not run: ${check}`;
+
+export const coverageLabels = (checks: readonly string[]) => checks.map(coverageLabel).join(", ");
+
 export const signInButton = () => html`
   <void-button variant="filled"><a href="/auth/github" @click=${rememberReturn}>Sign in with GitHub</a></void-button>`;
 

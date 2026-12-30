@@ -2,7 +2,6 @@
 // What an admin should look at before approving a revision. The contract has no
 // field for a diff, so each change is a warning. The client has both manifests.
 import type { CatalogApp } from "@workfort/proto";
-import { isRegression } from "./verification-records";
 
 export interface Warning {
   code: string;
@@ -48,6 +47,8 @@ function listChanges(before: readonly { name: string }[], after: readonly { name
     .map(([what, list]) => `${what} ${list.join(", ")}`);
   return words.length > 0 ? words.join("; ") : undefined;
 }
+
+const isRegression = (result: string) => result === "passed_to_failed" || result === "passed_to_inconclusive";
 
 /** What the results say. A platform without a stable result isn't fine: nothing is known about it. */
 function verificationWarnings({ app, verifications, comparisons }: Reviewed): Warning[] {

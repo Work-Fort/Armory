@@ -79,12 +79,14 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending |
 | `POST apps/{id}/delist` | Takes an app out of the catalog and rejects its pending submissions. Its name stays with its owner |
 | `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
+| `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
+| `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
 | `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Only those in `ADMIN_GITHUB_IDS` may add or remove admins, and they can't be removed |
 | `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish. An admin can't be blocked: remove them as admin first |
 | `GET audit-log?page=&limit=` | Every admin action, newest first |
 
 - **Every change** goes through `audited` in `src/worker/audit.ts`. It writes the audit entry and the change in one transaction, and neither without the other.
-- **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`.
+- **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`, and those about verifications, one for each platform: `verification_missing`, `verification_failed`, `verification_inconclusive` and `candidate_regression`.
 - **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused. So is an organization, because it can't sign in.
 
 ## Verification API
@@ -95,6 +97,18 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 - **Reports** are checked in `src/worker/verification-report.ts`, which works out the outcome itself. The body may have 2 MiB, the decoded report 1 MiB.
 - **Records** in `verification_records` are append-only. A record counts only for its own revision and approves nothing.
 - **Trusted suites** are the ones in `src/worker/verifier-suites/`, copied unchanged from Scope's releases, and those in `VERIFICATION_TRUSTED_SUITES_JSON`.
+
+Results are read with a session, never with an ingest token:
+
+| Route | Answer |
+|---|---|
+| `GET /api/v1/submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The results of a submission, latest first |
+| `GET /api/v1/verifications/{id}` | One result with the exact bytes of its report, or 500 `report_corrupt` if they no longer have the recorded digest |
+| `POST /api/v1/verifications/{id}/evidence/{evidence_id}/url` | 409 `evidence_unavailable`, until the coordinator hands in which objects belong to an attempt |
+
+- **Who may read**: admins, and the current owner. That is the app's owner for an approved submission, and the submitter for any other. Everybody else gets the same 404 as for an unknown ID. `Submission.verifications` follows the same rule in every response.
+- **The catalog** has the latest stable result for each platform build of the published revision, as `verification` (`src/worker/verification-records.ts`). It has no text from the report. A result whose platform or versions don't have their exact form is left out, and an older one never takes its place.
+- **The catalog's version** goes up in the transaction that stores a result, and only if the result changes what the catalog says.
 
 ## Local sign-in
 

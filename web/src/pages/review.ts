@@ -4,11 +4,14 @@ import { create } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
 import {
   ApproveSubmissionRequestSchema, GetAdminSubmissionResponseSchema, RejectSubmissionRequestSchema, SubmissionResponseSchema,
-  toWireJson, type AdminSubmissionReview,
+  toWireJson, type AdminSubmissionReview, type VerificationSummary,
 } from "@workfort/proto";
 import { ApiError, call } from "../lib/api";
 import { diffApps, type DiffRow } from "../lib/diff";
-import { appIcon, date, failure, loading, statusBadge, valueOf, View } from "../lib/view";
+import "../lib/verification-dialog";
+import {
+  appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusBadge, valueOf, View,
+} from "../lib/view";
 
 interface State {
   review?: AdminSubmissionReview;
@@ -17,10 +20,18 @@ interface State {
   busy: boolean;
   /** Why the last decision was refused, or what was decided. */
   notice?: { color: "warning" | "error" | "success"; title: string; text: string } | undefined;
+  /** The verification whose report is open. */
+  report?: string | undefined;
 }
 
 /** These need an answer before an approval, so they are set apart from the list of changes. */
-const PROMINENT = ["registry_owner_mismatch", "previously_delisted"];
+const PROMINENT: Partial<Record<string, string>> = {
+  registry_owner_mismatch: "Registry owner does not match the submitter",
+  previously_delisted: "This app was delisted before",
+  verification_failed: "Verification failed",
+  verification_inconclusive: "Verification was inconclusive",
+  candidate_regression: "Candidate Scope regression",
+};
 
 export class ReviewPage extends View<State> {
   static override properties = { submission: { attribute: false } };
@@ -107,7 +118,7 @@ export class ReviewPage extends View<State> {
   }
 
   protected override render() {
-    const { review, error, notice } = this.state;
+    const { review, error, notice, report } = this.state;
     if (error !== undefined) return failure(error, () => void this.load());
     const submission = review?.submission;
     if (!review || !submission) return loading("the submission");
@@ -115,8 +126,8 @@ export class ReviewPage extends View<State> {
     const { app } = submission;
     const rows = diffApps(publishedApp, app);
     const changed = rows.filter(({ change }) => change !== "same").length;
-    const prominent = warnings.filter(({ code }) => PROMINENT.includes(code));
-    const others = warnings.filter(({ code }) => !PROMINENT.includes(code));
+    const prominent = warnings.filter(({ code }) => PROMINENT[code] !== undefined);
+    const others = warnings.filter(({ code }) => PROMINENT[code] === undefined && code !== "verification_missing");
     return html`
       <void-stack gap="group">
         <void-stack gap="inside">
@@ -139,7 +150,7 @@ export class ReviewPage extends View<State> {
             </void-alert>` : nothing}
           ${prominent.map(({ code, message }) => html`
             <void-alert color="warning" variant="filled" data-warning=${code}>
-              <void-alert-title>${code === "registry_owner_mismatch" ? "Registry owner does not match the submitter" : "This app was delisted before"}</void-alert-title>
+              <void-alert-title>${PROMINENT[code]}</void-alert-title>
               <void-alert-description>${message}</void-alert-description>
             </void-alert>`)}
           ${others.length > 0 ? html`
@@ -150,6 +161,8 @@ export class ReviewPage extends View<State> {
           ${submission.note ? html`<div class="review-note"><strong>Publisher's note</strong><p class="prewrap">${submission.note}</p></div>` : nothing}
           ${submission.reviewNote ? html`<div class="review-note"><strong>Review note</strong><p class="prewrap">${submission.reviewNote}</p></div>` : nothing}
         </void-stack>
+
+        ${this.renderVerification(review)}
 
         <void-section>
           <void-section-head>
@@ -167,7 +180,61 @@ export class ReviewPage extends View<State> {
         </void-section>
 
         ${submission.status === "pending" ? this.renderDecision(submission.revision) : nothing}
-      </void-stack>`;
+      </void-stack>
+      <armory-verification-dialog .verification=${report} @report-close=${() => { this.set({ report: undefined }); }}></armory-verification-dialog>`;
+  }
+
+  private renderVerification({ submission, verificationComparisons, warnings }: AdminSubmissionReview) {
+    const revision = String(submission?.revision ?? "");
+    const results = submission?.verifications ?? [];
+    const missing = warnings.filter(({ code }) => code === "verification_missing");
+    return html`
+      <void-section data-verification>
+        <void-section-head>
+          <h2>Verification</h2>
+          <p>${results.length === 0
+            ? `No Scope verification results for revision ${revision} yet.`
+            : `Latest Scope checks for revision ${revision}. Verification does not approve an app.`}</p>
+        </void-section-head>
+        ${missing.length > 0
+          ? html`<ul class="verifications muted" data-missing>${missing.map(({ message }) => html`<li>${message}</li>`)}</ul>`
+          : nothing}
+        ${results.length > 0 ? html`
+          <void-table stack="48rem" aria-label="Verification">
+            <table>
+              <thead><tr>
+                <th data-stack="title">Platform</th><th>Channel</th><th>Result</th><th>Scope</th><th>Missing coverage</th><th>Recorded</th><th data-stack="actions">Report</th>
+              </tr></thead>
+              <tbody>${results.map((result) => html`
+                <tr>
+                  <td>${result.platform}</td>
+                  <td>${result.shellChannel}</td>
+                  <td>${outcomeBadge(result.outcome)}</td>
+                  <td class="break">${result.shellVersion}</td>
+                  <td class="break">${result.missingCoverageChecks.length > 0 ? coverageLabels(result.missingCoverageChecks) : "None"}</td>
+                  <td>${date(result.createdAt, { time: true })}</td>
+                  <td><void-button size="sm" data-report=${result.id} @click=${() => { this.set({ report: result.id }); }}>View report</void-button></td>
+                </tr>`)}</tbody>
+            </table>
+          </void-table>` : nothing}
+        ${verificationComparisons.length > 0 ? html`
+          <div data-comparisons>
+            <h3>Candidate shell checks</h3>
+            <p class="muted">Advisory checks against upcoming Scope releases. Working apps stay published.</p>
+            <void-table stack="48rem" aria-label="Candidate shell checks">
+              <table>
+                <thead><tr><th data-stack="title">Platform</th><th>Candidate</th><th>Baseline</th><th>Comparison</th></tr></thead>
+                <tbody>${verificationComparisons.map(({ candidate, baseline, result }) => html`
+                  <tr>
+                    <td>${candidate?.platform}</td>
+                    <td>${shellResult(candidate)}</td>
+                    <td>${shellResult(baseline)}</td>
+                    <td>${comparisonBadge(result)}</td>
+                  </tr>`)}</tbody>
+              </table>
+            </void-table>
+          </div>` : nothing}
+      </void-section>`;
   }
 
   private renderDecision(revision: number) {
@@ -193,6 +260,10 @@ export class ReviewPage extends View<State> {
       </void-section>`;
   }
 }
+
+/** The outcome and the version of Scope that it is from. */
+export const shellResult = (result: VerificationSummary | undefined) =>
+  result ? html`<span class="pills">${outcomeBadge(result.outcome)}<span class="break">${result.shellVersion}</span></span>` : html`<span>–</span>`;
 
 function diffRow({ field, before, after, change, critical }: DiffRow, { publishedApp, submission }: AdminSubmissionReview) {
   const value = (text: string | undefined, url: string | undefined) =>

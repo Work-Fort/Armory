@@ -395,6 +395,8 @@ describe("the catalog", () => {
     expect(etag).toBe('"2-7"');
     for (const step of catalog.steps) {
       const before = await meta();
+      // An admin acts a minute after the last record.
+      if (step.publish ?? step.delist) vi.setSystemTime(Date.now() + 60_000);
       if (step.publish) {
         const path = `/api/v1/admin/submissions/${step.publish.submission_id}/approve`;
         expect((await send(path, { method: "POST", token, json: { revision: 1 } })).status).toBe(200);

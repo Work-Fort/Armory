@@ -10,6 +10,7 @@ armory-queue,
 armory-published,
 armory-admins,
 armory-blocked,
+armory-regressions,
 armory-audit,
 armory-review {
   display: block;
@@ -387,6 +388,43 @@ armory-submit form {
 
 .review-note p {
   margin: var(--void-space-1) 0 0;
+}
+
+.verifications,
+.report ul {
+  display: grid;
+  gap: var(--void-space-2);
+  margin: var(--void-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scope-checks,
+.report {
+  display: grid;
+  gap: var(--void-space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scope-checks {
+  gap: var(--void-space-2);
+}
+
+.report h3 {
+  margin: 0;
+  font-size: var(--void-text-md);
+}
+
+.evidence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--void-space-4);
+}
+
+.report summary {
+  cursor: pointer;
 }
 
 /* Admin */
