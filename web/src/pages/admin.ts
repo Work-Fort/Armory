@@ -208,9 +208,10 @@ const userFields = (user: NamedUser, change: (user: NamedUser) => void) => html`
       <void-input data-login autocomplete="off" autocapitalize="none" spellcheck="false" .value=${user.login}
         @void-input=${(event: Event) => { change({ ...user, login: valueOf(event).trim() }); }}></void-input>
     </void-field>
-    <void-field label="GitHub user ID" helper="The number at api.github.com/users/<login>" required>
+    <void-field label="GitHub user ID" required>
       <void-input data-user-id inputmode="numeric" autocomplete="off" .value=${user.id}
         @void-input=${(event: Event) => { change({ ...user, id: valueOf(event).trim() }); }}></void-input>
+      <void-field-helper>The number at api.github.com/users/&lt;login&gt;</void-field-helper>
     </void-field>
   </div>`;
 
@@ -336,9 +337,10 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
         <void-dialog-body>
           <void-stack gap="inside">
             ${delist
-              ? html`<void-field label="Reason" helper="Recorded in the audit log" required>
+              ? html`<void-field label="Reason" required>
                   <void-textarea rows="3" maxlength="1000" data-reason .value=${reason}
                     @void-input=${(event: Event) => { this.set({ reason: valueOf(event) }); }}></void-textarea>
+                  <void-field-helper>Recorded in the audit log</void-field-helper>
                 </void-field>`
               : userFields(user, (next) => { this.set({ user: next }); })}
             ${actionError === undefined ? nothing : failure(actionError)}
@@ -495,8 +497,9 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
       <void-section gap="stack">
         <form class="add-user" @submit=${this.block}>
           ${userFields(user, (next) => { this.set({ user: next }); })}
-          <void-field label="Reason" helper="Only admins see it" required>
+          <void-field label="Reason" required>
             <void-input maxlength="1000" data-reason .value=${reason} @void-input=${(event: Event) => { this.set({ reason: valueOf(event) }); }}></void-input>
+            <void-field-helper>Only admins see it</void-field-helper>
           </void-field>
           <void-button type="submit" variant="filled" color="error" ?disabled=${busy || !isNamed(user) || !reason.trim()}>Block publisher</void-button>
         </form>

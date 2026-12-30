@@ -9,6 +9,7 @@
     "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "^5.20261223.1",
     "@types/node": "^24.19.5",
+    "@voidable/cli": "0.82.4",
     "eslint": "^10.17.0",
     "happy-dom": "^21.0.4",
     "typescript": "6.0.3",
@@ -19,8 +20,8 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
-    "@voidable/theme": "0.66.1",
-    "@voidable/ui": "0.66.1",
+    "@voidable/theme": "0.82.4",
+    "@voidable/ui": "0.82.4",
     "@workfort/proto": "0.162.0",
     "lit": "^3.3.3"
   }

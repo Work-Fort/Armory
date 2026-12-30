@@ -244,9 +244,10 @@ export class ReviewPage extends View<State> {
     return html`
       <void-section gap="stack">
         <void-section-head><h2>Decide about revision ${revision}</h2></void-section-head>
-        <void-field label="Note to the publisher" helper="Required to reject. The publisher sees it">
+        <void-field label="Note to the publisher">
           <void-textarea rows="3" maxlength="1000" data-decision-text .value=${text}
             @void-input=${(event: Event) => { this.set({ text: valueOf(event) }); }}></void-textarea>
+          <void-field-helper>Required to reject. The publisher sees it</void-field-helper>
         </void-field>
         <void-actions>
           <void-button variant="filled" color="success" data-approve ?disabled=${busy} @click=${() => void this.decide("approve")}>
