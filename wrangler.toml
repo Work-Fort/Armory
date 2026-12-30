@@ -23,11 +23,12 @@ migrations_dir = "migrations"
 [triggers]
 crons = ["17 * * * *"]
 
+# The custom domain apps.workfort.dev is owned by workfort-infrastructure
+# (pulumi/cloudflare-main). Don't add it as a route here.
 [env.production]
 name = "armory"
 workers_dev = false
 preview_urls = false
-routes = [{ pattern = "apps.workfort.dev", custom_domain = true }]
 
 [env.production.triggers]
 crons = ["17 * * * *"]
@@ -35,8 +36,8 @@ crons = ["17 * * * *"]
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "armory"
-# Placeholder. The deploy workflow fills in the repository variable
-# CLOUDFLARE_D1_DATABASE_ID.
+# Placeholder. Replaced with CLOUDFLARE_D1_DATABASE_ID at deploy time, see
+# README.md. Never commit the real ID.
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 

@@ -93,7 +93,16 @@ To sign in locally, create a GitHub OAuth app with the callback URL `http://loca
 
 ## Deployment
 
-`.github/workflows/deploy.yml` applies the D1 migrations and deploys the Worker when a release is published or the workflow is started by hand. It needs the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable `CLOUDFLARE_D1_DATABASE_ID`, and does nothing until they are set.
+Production is deployed from a controlled operator environment, not from GitHub Actions. It needs Wrangler's Cloudflare credentials and `CLOUDFLARE_D1_DATABASE_ID`, the ID of the production database, which replaces the placeholder in `wrangler.toml`. Don't commit that change.
+
+```sh
+sed -i "s/00000000-0000-0000-0000-000000000000/${CLOUDFLARE_D1_DATABASE_ID:?}/" wrangler.toml
+mise run check   # also builds the web app that is deployed
+mise exec -- wrangler d1 migrations apply DB --env production --remote
+mise exec -- wrangler deploy --env production
+```
+
+The custom domain `apps.workfort.dev` is managed in `workfort-infrastructure` (`pulumi/cloudflare-main`), so `wrangler.toml` has no route for it.
 
 Sign-in needs three Worker secrets, set once with `wrangler secret put <name> --env production`. Without the first two it answers 503.
 
