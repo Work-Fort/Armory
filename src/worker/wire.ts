@@ -22,11 +22,14 @@ export interface AppRow {
 }
 
 /**
- * Writes a response body. Empty lists, zeros and false are kept: Scope refuses a
- * catalog without "apps".
+ * How bodies are written. Empty lists, zeros and false are kept: Scope refuses a
+ * catalog without "apps". entry_digest depends on this too.
  */
+export const WRITE_OPTIONS = { useProtoFieldName: true, alwaysEmitImplicit: true } as const;
+
+/** Writes a response body. */
 export const messageJson = <Desc extends DescMessage>(schema: Desc, message: MessageInitShape<Desc>) =>
-  toJsonString(schema, create(schema, message), { useProtoFieldName: true, alwaysEmitImplicit: true });
+  toJsonString(schema, create(schema, message), WRITE_OPTIONS);
 
 /** A stored app, with the icon_url that Armory gives it. */
 export function catalogApp(row: AppRow, origin: string): CatalogApp {

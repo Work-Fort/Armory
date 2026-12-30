@@ -32,7 +32,7 @@ it("finds what the server would refuse", () => {
 });
 
 it("imports JSON, reports its problems and leaves out what it can't use", () => {
-  const good = imported({ ...exampleManifest(), icon_url: "https://elsewhere.example/icon.png" });
+  const good = imported({ ...exampleManifest(), icon_url: "https://elsewhere.example/icon.png", entry_digest: DIGEST });
   expect(good).toMatchObject({ label: "Example App", droppedIcon: true });
   expect(good.problems.size).toBe(0);
   expect(JSON.stringify(good.draft)).not.toContain("elsewhere");

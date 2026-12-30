@@ -8,6 +8,7 @@ import {
   ListCategoriesResponseSchema,
 } from "@workfort/proto";
 import { edgeCached, revalidate } from "./edge-cache";
+import { entryDigest } from "./entry-digest";
 import { APP_NAME, APP_NAME_MAX, CATEGORY, CATEGORY_MAX } from "./manifest";
 import { errorResponse, methodNotAllowed, notFound } from "./responses";
 import { publicVerifications, selectPublic, type PublicRow } from "./verification-records";
@@ -18,7 +19,7 @@ const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
 const ICON_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 2;
+const CATALOG_FORMAT = 3;
 
 const QUERY_MAX = 100;
 
@@ -112,10 +113,11 @@ async function json<Desc extends DescMessage>(
 
 type Verifications = ReturnType<typeof publicVerifications>;
 
-/** A published app with what the tests of exactly its published revision found. */
-function publishedApp(row: PublishedRow, origin: string, verifications: Verifications) {
+/** A published app with its digest and what the tests of exactly its published revision found. */
+async function publishedApp(row: PublishedRow, origin: string, verifications: Verifications) {
+  const app = catalogApp(row, origin);
   const verification = verifications.get(row.published_revision_id);
-  return { ...catalogApp(row, origin), ...(verification && { verification }) };
+  return { ...app, entryDigest: await entryDigest(app), ...(verification && { verification }) };
 }
 
 async function verificationsOf(env: Cloudflare.Env, rows: readonly PublishedRow[]) {
@@ -128,8 +130,8 @@ async function verificationsOf(env: Cloudflare.Env, rows: readonly PublishedRow[
   return publicVerifications(results, env);
 }
 
-const listedApp = (row: ListedAppRow, origin: string, verifications: Verifications) => ({
-  app: publishedApp(row, origin, verifications),
+const listedApp = async (row: ListedAppRow, origin: string, verifications: Verifications) => ({
+  app: await publishedApp(row, origin, verifications),
   ownerLogin: row.owner_github_login,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -154,7 +156,7 @@ async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
     {
       schemaVersion: 1,
       updatedAt: current.updated_at,
-      apps: (apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, verifications)),
+      apps: await Promise.all((apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, verifications))),
     },
     `"${String(CATALOG_FORMAT)}-${String(current.version)}"`,
   );
@@ -244,7 +246,7 @@ async function searchApps(
   const listed = (rows?.results ?? []) as ListedAppRow[];
   const verifications = await verificationsOf(env, listed);
   return json(ListAppsResponseSchema, {
-    items: listed.map((row) => listedApp(row, origin, verifications)),
+    items: await Promise.all(listed.map((row) => listedApp(row, origin, verifications))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
@@ -258,7 +260,7 @@ async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promi
     .bind(id)
     .first<ListedAppRow>();
   if (!row) return notFound();
-  return json(GetAppResponseSchema, { app: listedApp(row, origin, await verificationsOf(env, [row])) });
+  return json(GetAppResponseSchema, { app: await listedApp(row, origin, await verificationsOf(env, [row])) });
 }
 
 async function categories(env: Cloudflare.Env): Promise<Response> {

@@ -165,6 +165,9 @@ const REFUSED = [
   ),
   app("icon_url", "https://example.org/icon.png"),
   app("icon_url", null),
+  app("entry_digest", DIGEST),
+  app("entry_digest", ""),
+  app("entry_digest", null),
   // Text
   ...["label", "version", "tagline", "description", "category", "license", "author"].map((key) => app(key, undefined)),
   app("label", "  "), app("label", 5),
@@ -233,7 +236,7 @@ describe("validateManifest", () => {
 
   it("knows every key of the Proto types", () => {
     const names = (schema: { fields: { name: string }[] }) => schema.fields.map(({ name }) => name).sort();
-    expect([...MANIFEST_KEYS.app, "icon_url", "verification"].sort()).toEqual(names(CatalogAppSchema));
+    expect([...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest"].sort()).toEqual(names(CatalogAppSchema));
     expect([...MANIFEST_KEYS.author].sort()).toEqual(names(CatalogAuthorSchema));
     expect([...MANIFEST_KEYS.command].sort()).toEqual(names(CatalogCommandSchema));
     expect([...MANIFEST_KEYS.container].sort()).toEqual(names(CatalogContainerSchema));

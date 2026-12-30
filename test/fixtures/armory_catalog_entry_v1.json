@@ -1,0 +1,999 @@
+{
+  "version": 1,
+  "description": "Golden catalog entries for CatalogApp.entry_digest, for Armory and for clients in any language. The rule is in proto/workfort/armory/v1/catalog.proto of Work-Fort/Proto. In every entry, `app` is a CatalogApp as Armory writes it, `canonical` the exact RFC 8785 text that is hashed as UTF-8, and `entry_digest` its digest. Those in `verification_invariance` have the digest of `standard_app`, and those in `manifest_mutations` each have their own. A bind volume without `required` is required. The public catalog never has a candidate's result, so a verification there is always a stable one. `endpoint_samples` are whole answers of the public API. Image digests, URLs and results are examples.",
+  "standard_app": {
+    "id": "standard_app",
+    "title": "OIDC defaults, a generated secret, a data volume, an optional bind volume and an image for two platforms",
+    "app": {
+      "id": "example-app",
+      "name": "example-app",
+      "label": "Example App",
+      "version": "1.2.0",
+      "tagline": "Notes and files for your team",
+      "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+      "category": "productivity",
+      "author": {
+        "name": "Example Org",
+        "url": "https://example.org"
+      },
+      "license": "Apache-2.0",
+      "repo_url": "https://github.com/example-org/example-app",
+      "docs_url": "https://example.org/docs",
+      "min_voidable_ui": "0.37.0",
+      "min_scope_version": "0.37.0",
+      "commands": [
+        {
+          "name": "example",
+          "description": "Create an example",
+          "usage": "<title>"
+        },
+        {
+          "name": "example-list",
+          "description": "List your examples"
+        }
+      ],
+      "container": {
+        "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "port": 8080,
+        "health_path": "/ui/health",
+        "volumes": [
+          {
+            "name": "data",
+            "mount_path": "/data",
+            "kind": "data",
+            "read_only": false,
+            "description": "Application state"
+          },
+          {
+            "name": "library",
+            "mount_path": "/library",
+            "kind": "bind",
+            "read_only": true,
+            "required": false,
+            "description": "Optional host directory"
+          }
+        ],
+        "env": [
+          {
+            "name": "OIDC_ISSUER",
+            "required": true,
+            "default": "${WORKFORT_OIDC_ISSUER}",
+            "description": "Fort OIDC issuer URL"
+          },
+          {
+            "name": "OIDC_AUDIENCE",
+            "required": true,
+            "default": "${WORKFORT_OIDC_AUDIENCE}",
+            "description": "Fort OIDC audience"
+          },
+          {
+            "name": "OIDC_JWKS_URL",
+            "required": true,
+            "default": "${WORKFORT_OIDC_JWKS_URL}",
+            "description": "Fort OIDC key set URL"
+          },
+          {
+            "name": "SIGNING_KEY",
+            "required": true,
+            "secret": true,
+            "generate": "random32",
+            "description": "HMAC key for signed links"
+          }
+        ]
+      },
+      "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+      "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+    },
+    "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+    "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+  },
+  "verification_invariance": [
+    {
+      "id": "unverified",
+      "title": "No verification",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+    },
+    {
+      "id": "stable_passed",
+      "title": "A stable Scope passed",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "verification": {
+          "platforms": [
+            {
+              "platform": "linux/amd64",
+              "outcome": "passed",
+              "shell_version": "0.152.1",
+              "suite_version": "1.1.1",
+              "shared_packages": [
+                {
+                  "name": "@voidable/ui",
+                  "loaded_version": "0.82.4"
+                }
+              ],
+              "missing_coverage": [],
+              "verified_at": "2026-12-30T10:00:00.000Z"
+            },
+            {
+              "platform": "linux/arm64",
+              "outcome": "passed",
+              "shell_version": "0.152.1",
+              "suite_version": "1.1.1",
+              "shared_packages": [
+                {
+                  "name": "@voidable/ui",
+                  "loaded_version": "0.82.4"
+                }
+              ],
+              "missing_coverage": [],
+              "verified_at": "2026-12-30T10:05:00.000Z"
+            }
+          ]
+        },
+        "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+    },
+    {
+      "id": "later_failed",
+      "title": "A newer Scope, tested first as a candidate, failed on one platform",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "verification": {
+          "platforms": [
+            {
+              "platform": "linux/amd64",
+              "outcome": "failed",
+              "shell_version": "0.153.0",
+              "suite_version": "1.1.1",
+              "shared_packages": [
+                {
+                  "name": "@voidable/ui",
+                  "loaded_version": "0.82.4"
+                }
+              ],
+              "missing_coverage": [
+                "journeys"
+              ],
+              "verified_at": "2026-12-31T10:00:00.000Z"
+            },
+            {
+              "platform": "linux/arm64",
+              "outcome": "passed",
+              "shell_version": "0.152.1",
+              "suite_version": "1.1.1",
+              "shared_packages": [
+                {
+                  "name": "@voidable/ui",
+                  "loaded_version": "0.82.4"
+                }
+              ],
+              "missing_coverage": [],
+              "verified_at": "2026-12-30T10:05:00.000Z"
+            }
+          ]
+        },
+        "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+    }
+  ],
+  "manifest_mutations": [
+    {
+      "id": "image_digest_changed",
+      "title": "The same tag with another image digest",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:8a46f5414d3ec5a472b6e2c75ff3be8ab1cd193cc7db525863211edae869de76"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:8a46f5414d3ec5a472b6e2c75ff3be8ab1cd193cc7db525863211edae869de76"
+    },
+    {
+      "id": "required_data_volume_added",
+      "title": "One more data volume, which is required",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            },
+            {
+              "name": "cache",
+              "mount_path": "/cache",
+              "kind": "data",
+              "read_only": false,
+              "required": true,
+              "description": "Search index"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:13d79bc3d017334f27de08aa745908823aaeb0d841590513a50a06aadae1843c"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false},{\"description\":\"Search index\",\"kind\":\"data\",\"mount_path\":\"/cache\",\"name\":\"cache\",\"read_only\":false,\"required\":true}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:13d79bc3d017334f27de08aa745908823aaeb0d841590513a50a06aadae1843c"
+    },
+    {
+      "id": "required_bind_volume_added",
+      "title": "A bind volume that is required, so an installer must ask for its host path",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            },
+            {
+              "name": "media",
+              "mount_path": "/media",
+              "kind": "bind",
+              "read_only": true,
+              "required": true,
+              "description": "Host directory with the media files"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:edeb812fd3245684faa5d7c8b14be40f3e48630eb027cca049934be9788db542"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false},{\"description\":\"Host directory with the media files\",\"kind\":\"bind\",\"mount_path\":\"/media\",\"name\":\"media\",\"read_only\":true,\"required\":true}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:edeb812fd3245684faa5d7c8b14be40f3e48630eb027cca049934be9788db542"
+    }
+  ],
+  "endpoint_samples": {
+    "catalog": {
+      "schema_version": 1,
+      "updated_at": "2026-12-30T12:00:00.000Z",
+      "apps": [
+        {
+          "id": "example-app",
+          "name": "example-app",
+          "label": "Example App",
+          "version": "1.2.0",
+          "tagline": "Notes and files for your team",
+          "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+          "category": "productivity",
+          "author": {
+            "name": "Example Org",
+            "url": "https://example.org"
+          },
+          "license": "Apache-2.0",
+          "repo_url": "https://github.com/example-org/example-app",
+          "docs_url": "https://example.org/docs",
+          "min_voidable_ui": "0.37.0",
+          "min_scope_version": "0.37.0",
+          "commands": [
+            {
+              "name": "example",
+              "description": "Create an example",
+              "usage": "<title>"
+            },
+            {
+              "name": "example-list",
+              "description": "List your examples"
+            }
+          ],
+          "container": {
+            "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "port": 8080,
+            "health_path": "/ui/health",
+            "volumes": [
+              {
+                "name": "data",
+                "mount_path": "/data",
+                "kind": "data",
+                "read_only": false,
+                "description": "Application state"
+              },
+              {
+                "name": "library",
+                "mount_path": "/library",
+                "kind": "bind",
+                "read_only": true,
+                "required": false,
+                "description": "Optional host directory"
+              }
+            ],
+            "env": [
+              {
+                "name": "OIDC_ISSUER",
+                "required": true,
+                "default": "${WORKFORT_OIDC_ISSUER}",
+                "description": "Fort OIDC issuer URL"
+              },
+              {
+                "name": "OIDC_AUDIENCE",
+                "required": true,
+                "default": "${WORKFORT_OIDC_AUDIENCE}",
+                "description": "Fort OIDC audience"
+              },
+              {
+                "name": "OIDC_JWKS_URL",
+                "required": true,
+                "default": "${WORKFORT_OIDC_JWKS_URL}",
+                "description": "Fort OIDC key set URL"
+              },
+              {
+                "name": "SIGNING_KEY",
+                "required": true,
+                "secret": true,
+                "generate": "random32",
+                "description": "HMAC key for signed links"
+              }
+            ]
+          },
+          "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+          "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+        }
+      ]
+    },
+    "list_apps_response": {
+      "items": [
+        {
+          "app": {
+            "id": "example-app",
+            "name": "example-app",
+            "label": "Example App",
+            "version": "1.2.0",
+            "tagline": "Notes and files for your team",
+            "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+            "category": "productivity",
+            "author": {
+              "name": "Example Org",
+              "url": "https://example.org"
+            },
+            "license": "Apache-2.0",
+            "repo_url": "https://github.com/example-org/example-app",
+            "docs_url": "https://example.org/docs",
+            "min_voidable_ui": "0.37.0",
+            "min_scope_version": "0.37.0",
+            "commands": [
+              {
+                "name": "example",
+                "description": "Create an example",
+                "usage": "<title>"
+              },
+              {
+                "name": "example-list",
+                "description": "List your examples"
+              }
+            ],
+            "container": {
+              "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "platforms": [
+                "linux/amd64",
+                "linux/arm64"
+              ],
+              "port": 8080,
+              "health_path": "/ui/health",
+              "volumes": [
+                {
+                  "name": "data",
+                  "mount_path": "/data",
+                  "kind": "data",
+                  "read_only": false,
+                  "description": "Application state"
+                },
+                {
+                  "name": "library",
+                  "mount_path": "/library",
+                  "kind": "bind",
+                  "read_only": true,
+                  "required": false,
+                  "description": "Optional host directory"
+                }
+              ],
+              "env": [
+                {
+                  "name": "OIDC_ISSUER",
+                  "required": true,
+                  "default": "${WORKFORT_OIDC_ISSUER}",
+                  "description": "Fort OIDC issuer URL"
+                },
+                {
+                  "name": "OIDC_AUDIENCE",
+                  "required": true,
+                  "default": "${WORKFORT_OIDC_AUDIENCE}",
+                  "description": "Fort OIDC audience"
+                },
+                {
+                  "name": "OIDC_JWKS_URL",
+                  "required": true,
+                  "default": "${WORKFORT_OIDC_JWKS_URL}",
+                  "description": "Fort OIDC key set URL"
+                },
+                {
+                  "name": "SIGNING_KEY",
+                  "required": true,
+                  "secret": true,
+                  "generate": "random32",
+                  "description": "HMAC key for signed links"
+                }
+              ]
+            },
+            "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+            "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+          },
+          "owner_login": "example-org",
+          "created_at": "2026-12-29T09:30:00.000Z",
+          "updated_at": "2026-12-30T12:00:00.000Z"
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "limit": 24
+    },
+    "get_app_response": {
+      "app": {
+        "app": {
+          "id": "example-app",
+          "name": "example-app",
+          "label": "Example App",
+          "version": "1.2.0",
+          "tagline": "Notes and files for your team",
+          "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+          "category": "productivity",
+          "author": {
+            "name": "Example Org",
+            "url": "https://example.org"
+          },
+          "license": "Apache-2.0",
+          "repo_url": "https://github.com/example-org/example-app",
+          "docs_url": "https://example.org/docs",
+          "min_voidable_ui": "0.37.0",
+          "min_scope_version": "0.37.0",
+          "commands": [
+            {
+              "name": "example",
+              "description": "Create an example",
+              "usage": "<title>"
+            },
+            {
+              "name": "example-list",
+              "description": "List your examples"
+            }
+          ],
+          "container": {
+            "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "port": 8080,
+            "health_path": "/ui/health",
+            "volumes": [
+              {
+                "name": "data",
+                "mount_path": "/data",
+                "kind": "data",
+                "read_only": false,
+                "description": "Application state"
+              },
+              {
+                "name": "library",
+                "mount_path": "/library",
+                "kind": "bind",
+                "read_only": true,
+                "required": false,
+                "description": "Optional host directory"
+              }
+            ],
+            "env": [
+              {
+                "name": "OIDC_ISSUER",
+                "required": true,
+                "default": "${WORKFORT_OIDC_ISSUER}",
+                "description": "Fort OIDC issuer URL"
+              },
+              {
+                "name": "OIDC_AUDIENCE",
+                "required": true,
+                "default": "${WORKFORT_OIDC_AUDIENCE}",
+                "description": "Fort OIDC audience"
+              },
+              {
+                "name": "OIDC_JWKS_URL",
+                "required": true,
+                "default": "${WORKFORT_OIDC_JWKS_URL}",
+                "description": "Fort OIDC key set URL"
+              },
+              {
+                "name": "SIGNING_KEY",
+                "required": true,
+                "secret": true,
+                "generate": "random32",
+                "description": "HMAC key for signed links"
+              }
+            ]
+          },
+          "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+          "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
+        },
+        "owner_login": "example-org",
+        "created_at": "2026-12-29T09:30:00.000Z",
+        "updated_at": "2026-12-30T12:00:00.000Z"
+      }
+    }
+  }
+}

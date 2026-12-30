@@ -20,6 +20,7 @@ import {
 } from "../fixtures/verification-read-vectors";
 import { VECTOR_STORE, vectorSuites } from "../fixtures/verification-vectors";
 import { addAdmin, block, ORIGIN, send, signIn } from "./client";
+import { publicDigests } from "./public";
 
 const NOW = "2026-12-29T04:00:00.000Z";
 const ADMIN = 1;
@@ -415,7 +416,7 @@ describe("the catalog", () => {
     const token = await signIn(ADMIN);
     const records = new Map(catalog.steps.flatMap(({ record }) => (record?.id === undefined ? [] : [[record.id, record] as const])));
     let etag = (await open("/catalog.json")).headers.get("ETag");
-    expect(etag).toBe('"2-7"');
+    expect(etag).toBe('"3-7"');
     for (const step of catalog.steps) {
       const before = await meta();
       // An admin acts a minute after the last record.
@@ -511,6 +512,34 @@ describe("the catalog", () => {
     const response = await open("/catalog.json", { VERIFICATION_TRUSTED_SUITES_JSON: "{" });
     expect(await response.json()).toMatchObject({ apps: [{ verification: { platforms: [{ outcome: "passed", shared_packages: [] }] } }] });
     expect(log).toHaveBeenCalled();
+  });
+
+  it("entry_digest_is_stable_across_verification_updates", async () => {
+    await setUp();
+    const digests = () => publicDigests("example-app", ORIGIN, bindings);
+    const before = await digests();
+    expect(before[0]).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(new Set(before).size).toBe(1);
+
+    const candidate = { shell_channel: "candidate", shell_version: "0.81.0-rc.1" };
+    const seen: unknown[] = [];
+    for (const [i, more] of ([
+      candidate, {}, { outcome: "failed" }, { ...candidate, outcome: "failed" }, { outcome: "inconclusive" },
+    ] satisfies Partial<StoredRecord>[]).entries()) {
+      const created_at = `2026-12-30T0${String(i)}:00:00Z`;
+      const answer = await ingest(result(`run_${String(i)}`, { created_at, ...more }));
+      expect(answer.status, JSON.stringify(more)).toBe(201);
+      const entry = (await published()) as { platforms: { outcome: string }[] } | null;
+      seen.push(entry?.platforms.map(({ outcome }) => outcome));
+      expect(await digests(), JSON.stringify(more)).toEqual(before);
+    }
+    // The results did reach the catalog. Those of a candidate never do.
+    expect(seen).toEqual([undefined, ["passed"], ["failed"], ["failed"], ["inconclusive"]]);
+
+    await env.DB.exec("UPDATE catalog_meta SET version = version + 1, updated_at = '2027-01-01T00:00:00Z'");
+    await env.DB.prepare("UPDATE apps SET icon_sha256 = ?, icon_ext = 'png'").bind("ab".repeat(32)).run();
+    expect(await digests()).toEqual(before);
+    expect(await publicDigests("example-app", "https://other.example", bindings)).toEqual(before);
   });
 
   it("is the same for a Scope that doesn't know the new field", async () => {
