@@ -31,6 +31,11 @@ description = "Fail on a dependency without a permissive license"
 depends = ["install"]
 run = "node scripts/check-licenses.ts"
 
+[tasks."lint:voidable"]
+description = "Check the void-* markup and tokens of the web app against the installed Voidable version"
+depends = ["install"]
+run = "voidable check --stats web/src web/index.html"
+
 [tasks.typecheck]
 description = "Typecheck the Worker, the web app and the tests"
 depends = ["install"]

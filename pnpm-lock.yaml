@@ -15,11 +15,11 @@ importers:
         specifier: ^2.17.0
         version: 2.17.0
       '@voidable/theme':
-        specifier: 0.66.1
-        version: 0.66.1
+        specifier: 0.82.4
+        version: 0.82.4
       '@voidable/ui':
-        specifier: 0.66.1
-        version: 0.66.1(lit@3.3.3)
+        specifier: 0.82.4
+        version: 0.82.4(lit@3.3.3)
       '@workfort/proto':
         specifier: 0.162.0
         version: 0.162.0
@@ -36,6 +36,9 @@ importers:
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
+      '@voidable/cli':
+        specifier: 0.82.4
+        version: 0.82.4
       eslint:
         specifier: ^10.17.0
         version: 10.17.0
@@ -645,11 +648,16 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@voidable/theme@0.66.1':
-    resolution: {integrity: sha512-gfO23UVTisFeSBTjOSMt0wbWE3HhEp/P6dEhQr0cubtjfETwAlYVpcuiMQqJmFDWUqVKe7F6h5wL7jyMXsvkew==}
+  '@voidable/cli@0.82.4':
+    resolution: {integrity: sha512-wpEcd6oRzSd6B+ocxqc1tm1ysfC9aJt3j9JIk2Sl/4pXQrs6G2MRWzFtDBqHZwT+GreiPbATb++WnfMaXPlbeg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
-  '@voidable/ui@0.66.1':
-    resolution: {integrity: sha512-xt4fy1VxOKX59kaWbm1m+PdMVSxmEbAAMSffDGw5MHqi4RLXRZwA/XLEgfHZ2XNQMBRNC3naWzRw85HdMmbctQ==}
+  '@voidable/theme@0.82.4':
+    resolution: {integrity: sha512-LkEKO8QjWg1ADpAg6PK1MV7st4/fPuH2vBIcM3IraAaWWPpci9x3x8V+GK3reZzxOjUSW6Pzu1soyiepzykksA==}
+
+  '@voidable/ui@0.82.4':
+    resolution: {integrity: sha512-oOoKwwK86bIVwvVDNANyc5Xx77ObUDklax2BC0MjG1O3A7fJ3pShMa1UoLHXDwGqP8NM6YnNrmOgCewO24yqXw==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -1673,9 +1681,11 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@voidable/theme@0.66.1': {}
+  '@voidable/cli@0.82.4': {}
 
-  '@voidable/ui@0.66.1(lit@3.3.3)':
+  '@voidable/theme@0.82.4': {}
+
+  '@voidable/ui@0.82.4(lit@3.3.3)':
     dependencies:
       lit: 3.3.3
 

@@ -186,23 +186,25 @@ export class SubmitPage extends View<State> {
       label: string,
       { helper = "", required = false, type = "text", placeholder = "" } = {},
     ) => html`
-      <void-field label=${label} helper=${helper || nothing} ?required=${required} error=${problemOf(path, draft.text[path])}>
+      <void-field label=${label} ?required=${required} error=${problemOf(path, draft.text[path])}>
         <void-input
           type=${type} data-field=${path} placeholder=${placeholder || nothing} autocomplete="off" autocapitalize="none"
           .value=${draft.text[path] ?? ""}
           @void-input=${(event: Event) => { this.setText(path, valueOf(event)); }}
         ></void-input>
+        ${helper ? html`<void-field-helper>${helper}</void-field-helper>` : nothing}
       </void-field>`;
     const itemText = (list: ItemList, index: number, key: string, label: string, options: { helper?: string; required?: boolean; disabled?: boolean } = {}) => {
       const value = draft[list][index]?.[key];
       const path = `${list === "commands" ? "" : "container."}${list}[${String(index)}].${key}`;
       return html`
-        <void-field label=${label} helper=${options.helper ?? nothing} ?required=${options.required} error=${problemOf(path, value)}>
+        <void-field label=${label} ?required=${options.required} error=${problemOf(path, value)}>
           <void-input
             data-field=${path} autocomplete="off" autocapitalize="none" ?disabled=${options.disabled}
             .value=${typeof value === "string" ? value : ""}
             @void-input=${(event: Event) => { this.setItem(list, index, { [key]: valueOf(event) || undefined }); }}
           ></void-input>
+          ${options.helper ? html`<void-field-helper>${options.helper}</void-field-helper>` : nothing}
         </void-field>`;
     };
     const flag = (list: ItemList, index: number, key: string, label: string, change: (on: boolean) => Item = (on) => ({ [key]: on || undefined })) => html`
@@ -243,14 +245,17 @@ export class SubmitPage extends View<State> {
           <div class="pair">
             ${text("label", "Name", { required: true })}
             ${editing
-              ? html`<void-field label="ID" helper="The ID stays the same. Submit another app on its own.">
-                  <void-input data-field="name" disabled .value=${draft.text.name ?? ""}></void-input></void-field>`
+              ? html`<void-field label="ID">
+                  <void-input data-field="name" disabled .value=${draft.text.name ?? ""}></void-input>
+                  <void-field-helper>The ID stays the same. Submit another app on its own.</void-field-helper>
+                </void-field>`
               : text("name", "ID", { required: true, helper: "Lowercase letters, digits and hyphens. It can't change later" })}
           </div>
           ${text("tagline", "Tagline", { required: true, helper: "One line for the app's card" })}
-          <void-field label="Description" helper="Plain text. Line breaks are kept" required error=${problemOf("description", draft.text.description)}>
+          <void-field label="Description" required error=${problemOf("description", draft.text.description)}>
             <void-textarea rows="6" data-field="description" .value=${draft.text.description ?? ""}
               @void-input=${(event: Event) => { this.setText("description", valueOf(event)); }}></void-textarea>
+            <void-field-helper>Plain text. Line breaks are kept</void-field-helper>
           </void-field>
           <div class="pair">
             ${text("version", "Version", { required: true })}
@@ -335,9 +340,10 @@ export class SubmitPage extends View<State> {
 
         <void-section gap="stack">
           <void-section-head><h2>Submit</h2></void-section-head>
-          <void-field label="Note to the reviewer" helper="Never published" error=${refused.get("note") ?? nothing}>
+          <void-field label="Note to the reviewer" error=${refused.get("note") ?? nothing}>
             <void-textarea rows="3" maxlength="1000" .value=${note}
               @void-input=${(event: Event) => { this.set({ note: valueOf(event) }); }}></void-textarea>
+            <void-field-helper>Never published</void-field-helper>
           </void-field>
           ${checked && problems.size > 0 ? problemList(problems) : nothing}
           ${error === undefined ? nothing : html`
@@ -383,9 +389,10 @@ export class SubmitPage extends View<State> {
             @void-files=${(event: Event) => {
               void detailOf<{ files: File[] }>(event).files[0]?.text().then(read);
             }}>
-            <void-field label="Manifest" helper="Paste the JSON of one app, or choose a file">
+            <void-field label="Manifest">
               <void-textarea rows="8" class="mono" spellcheck="false" data-import .value=${source}
                 @void-input=${(event: Event) => { read(valueOf(event)); }}></void-textarea>
+              <void-field-helper>Paste the JSON of one app, or choose a file</void-field-helper>
             </void-field>
             <void-dropzone-trigger><void-button size="sm">Choose a file</void-button></void-dropzone-trigger>
           </void-dropzone>

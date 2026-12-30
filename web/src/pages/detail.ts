@@ -220,11 +220,12 @@ export class InstallPanel extends View<InstallState> {
         </void-section-head>
         ${usedPlaceholders(app).map(
           (name) => html`
-            <void-field label=${OIDC_LABELS[name]} helper=${`Your fort's value for ${name}`}>
+            <void-field label=${OIDC_LABELS[name]}>
               <void-input
                 autocomplete="off" autocapitalize="none" data-oidc=${name}
                 @void-input=${(event: Event) => { this.setOidc(name, valueOf(event)); }}
               ></void-input>
+              <void-field-helper>Your fort's value for ${name}</void-field-helper>
             </void-field>`,
         )}
         ${env
@@ -234,7 +235,6 @@ export class InstallPanel extends View<InstallState> {
             return html`
               <void-field
                 label=${item.name}
-                helper=${item.generate ? `${item.description} (generated in your browser)` : item.description}
                 ?required=${item.required === true}
               >
                 <div class="input-row">
@@ -253,6 +253,7 @@ export class InstallPanel extends View<InstallState> {
                         @click=${() => { this.setEnv(item.name, random32()); }}>Regenerate</void-button>`
                     : nothing}
                 </div>
+                <void-field-helper>${item.generate ? `${item.description} (generated in your browser)` : item.description}</void-field-helper>
               </void-field>`;
           })}
         ${volumes.map((volume) =>
@@ -260,7 +261,6 @@ export class InstallPanel extends View<InstallState> {
             ? html`
               <void-field
                 label=${`Host path for ${volume.name}`}
-                helper=${`${volume.description}. Mounted at ${volume.mountPath}${volume.readOnly ? ", read-only" : ""}${volume.required ? "" : ". Leave empty to go without it"}`}
                 error=${inputs.binds[volume.name] ? (problems[`bind:${volume.name}`] ?? nothing) : nothing}
                 ?required=${volume.required === true}
               >
@@ -268,6 +268,7 @@ export class InstallPanel extends View<InstallState> {
                   placeholder="/srv/…" autocapitalize="none" spellcheck="false" data-bind=${volume.name}
                   @void-input=${(event: Event) => { this.setBind(volume.name, valueOf(event)); }}
                 ></void-input>
+                <void-field-helper>${volume.description}. Mounted at ${volume.mountPath}${volume.readOnly ? ", read-only" : ""}${volume.required ? "" : ". Leave empty to go without it"}</void-field-helper>
               </void-field>`
             : html`<p class="muted" data-volume-note>
                 <strong>${volume.name}</strong> (${volume.mountPath}): ${volume.description}. Kept in the Docker volume
