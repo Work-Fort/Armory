@@ -12,11 +12,15 @@ import {
   type ListCandidateRegressionsResponse,
 } from "@workfort/proto";
 import { call, query, run } from "../lib/api";
+import { overflowMenu, pillRow } from "../lib/overflow";
 import { session } from "../lib/session";
 import { appIcon, comparisonBadge, date, empty, failure, loading, pager, signInButton, statusBadge, valueOf, View } from "../lib/view";
 import { shellResult } from "./review";
 
 const LIMIT = 25;
+
+/** The sections in the row. The others are in the menu at its end. */
+const SECTIONS_SHOWN = 3;
 
 const SECTIONS = [
   ["/admin", "Submissions"],
@@ -34,17 +38,18 @@ export function adminPage(path: string): TemplateResult {
     return html`<void-page>${empty("Admins only", "This part of Armory is for its admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
   }
   const [, id] = /^\/admin\/submissions\/([\w-]+)$/.exec(path) ?? [];
+  const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === path || (href === "/admin" && id !== undefined) }));
   return html`
     <void-page width="wide">
       <void-page-head>
         <h1>Moderation</h1>
       </void-page-head>
-      <void-nav-links role="navigation" aria-label="Moderation" class="admin-nav">
-        ${SECTIONS.map(([href, label]) => {
-          const current = href === path || (href === "/admin" && id !== undefined);
-          return html`<a href=${href} aria-current=${current ? "page" : nothing}>${label}</a>`;
-        })}
-      </void-nav-links>
+      <nav class="admin-nav" aria-label="Moderation">
+        <void-nav-links>
+          ${sections.slice(0, SECTIONS_SHOWN).map(({ href, label, current }) => html`<a href=${href} aria-current=${current ? "page" : nothing}>${label}</a>`)}
+        </void-nav-links>
+        ${overflowMenu("More moderation sections", sections.slice(SECTIONS_SHOWN))}
+      </nav>
       ${id !== undefined ? html`<armory-review .submission=${id}></armory-review>` : section(path)}
     </void-page>`;
 }
@@ -132,6 +137,13 @@ const SERIOUS = [
   "registry_owner_mismatch", "previously_delisted", "verification_failed", "verification_inconclusive", "candidate_regression",
 ];
 
+const isSerious = ({ code }: { code: string }) => SERIOUS.includes(code);
+
+/** What is wrong comes first, so that a short row never hides it behind a mere change. */
+const warningPills = (warnings: readonly { code: string }[]) =>
+  pillRow([...warnings].sort((a, b) => Number(isSerious(b)) - Number(isSerious(a))).map((warning) => html`
+    <void-badge size="sm" variant="outline" color=${isSerious(warning) ? "warning" : "default"}>${WARNING_LABELS[warning.code] ?? warning.code}</void-badge>`));
+
 export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<ListAdminSubmissionsResponse> & { status: string }> {
   protected state: ListState<ListAdminSubmissionsResponse> & { status: string } = { status: "pending" };
 
@@ -179,16 +191,11 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
                   </a>
                 </td>
                 <td>${submission?.submitterGithubLogin}</td>
-                <td>${publishedApp ? "Update" : "New app"}, revision ${submission?.revision}</td>
+                <td class="nowrap">${publishedApp ? "Update" : "New app"}, revision ${submission?.revision}</td>
                 <td>
-                  <span class="pills">
-                    ${warnings.length === 0 ? html`<span class="muted">Nothing flagged</span>` : warnings.map(({ code }) => html`
-                      <void-badge size="sm" variant="outline" color=${SERIOUS.includes(code) ? "warning" : "default"}>
-                        ${WARNING_LABELS[code] ?? code}
-                      </void-badge>`)}
-                  </span>
+                  ${warnings.length === 0 ? html`<span class="muted">Nothing flagged</span>` : warningPills(warnings)}
                 </td>
-                <td>${date(submission?.createdAt, { time: true })}</td>
+                <td class="nowrap">${date(submission?.createdAt, { time: true })}</td>
               </tr>`)}
           </tbody>
         </table>
@@ -308,7 +315,7 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
                 <td><a class="app-link" href=${`/apps/${app.id}`}>${appIcon(app.iconUrl)}<span>${app.label} <span class="muted">${app.version}</span></span></a></td>
                 <td>${ownerLogin}</td>
                 <td>${app.category}</td>
-                <td>${date(updatedAt)}</td>
+                <td class="nowrap">${date(updatedAt)}</td>
                 <td>
                   ${this.state.delisted.has(app.id)
                     ? statusBadge("delisted")

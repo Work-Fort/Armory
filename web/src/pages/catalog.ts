@@ -9,13 +9,13 @@ import {
   type ListAppsResponse,
 } from "@workfort/proto";
 import { call, query } from "../lib/api";
+import { pillRow } from "../lib/overflow";
 import { navigate, router } from "../lib/router";
 import { appIcon, empty, failure, loading, pager, valueOf, View } from "../lib/view";
 
 export const PAGE_SIZE = 24;
 const SEARCH_MAX = 100;
 const SEARCH_DELAY_MS = 250;
-const COMMANDS_SHOWN = 3;
 
 interface State {
   categories: CategorySummary[];
@@ -178,7 +178,6 @@ export class CatalogPage extends View<State> {
 
 function card({ app }: AppSummary) {
   if (!app) return nothing;
-  const more = app.commands.length - COMMANDS_SHOWN;
   return html`
     <void-card class="app-card">
       <void-card-header>
@@ -188,13 +187,10 @@ function card({ app }: AppSummary) {
       </void-card-header>
       <void-card-body>
         <p class="app-card-tagline">${app.tagline}</p>
-        <div class="pills">
-          <void-badge size="sm" variant="outline">${app.category}</void-badge>
-          ${app.commands
-            .slice(0, COMMANDS_SHOWN)
-            .map(({ name }) => html`<void-badge size="sm" variant="outline" class="mono">/${name}</void-badge>`)}
-          ${more > 0 ? html`<span class="muted">+${more} more</span>` : nothing}
-        </div>
+        ${pillRow([
+          html`<void-badge size="sm" variant="outline">${app.category}</void-badge>`,
+          ...app.commands.map(({ name }) => html`<void-badge size="sm" variant="outline" class="mono">/${name}</void-badge>`),
+        ])}
       </void-card-body>
     </void-card>`;
 }
