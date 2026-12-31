@@ -30,8 +30,8 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
 /**
  * The keys allowed in each object. Written out rather than read from the Proto
  * types, so a key that a later Proto version adds is refused until it is checked
- * below. icon_url, verification and entry_digest are missing on purpose: Armory sets
- * them itself. The keys of `app` are also what entry_digest covers.
+ * below. icon_url, verification, entry_digest and release_artifacts are missing on
+ * purpose: Armory sets them itself. The keys of `app` are also what entry_digest covers.
  */
 export const MANIFEST_KEYS = {
   app: [
@@ -288,20 +288,20 @@ function checkContainer(c: Checker, app: Obj): void {
 
 /**
  * Checks a publisher's app manifest and reports every problem in it. The app it
- * returns has no icon_url, no verification and no entry_digest.
+ * returns has no icon_url, no verification, no entry_digest and no release_artifacts.
  */
 export function validateManifest(
   input: unknown,
   { allowReserved = false }: { /** For admins only. */ allowReserved?: boolean } = {},
 ): ManifestResult {
   const c = new Checker();
-  const app = c.object(input, "", [...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest"]);
+  const app = c.object(input, "", [...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest", "release_artifacts"]);
   if (!app) return { ok: false, errors: c.errors };
   if (app.icon_url !== undefined) {
     c.fail("icon_url", "is not accepted: upload an icon to Armory instead");
   }
   // Whatever their value: ProtoJSON would read null as absent.
-  for (const key of ["verification", "entry_digest"]) {
+  for (const key of ["verification", "entry_digest", "release_artifacts"]) {
     if (Object.hasOwn(app, key)) c.fail(key, "is not accepted: only Armory writes it");
   }
 

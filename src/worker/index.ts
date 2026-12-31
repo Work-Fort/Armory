@@ -3,6 +3,7 @@ import { health } from "./health";
 import { deleteUnusedIcons, iconPreview } from "./icons";
 import { publicApi } from "./public-api";
 import { privateApi } from "./private-api";
+import { deleteDelistedManifests, releaseArtifactsApi } from "./release-artifacts";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
 import { verificationsApi } from "./verifications";
 
@@ -27,7 +28,10 @@ async function route(
   // Its 404 is also the answer to everybody who may not see an unpublished icon.
   if (open) return (open.status === 404 && (await iconPreview(request, env))) || open;
 
-  const response = (await verificationsApi(request, env)) ?? (await privateApi(request, env));
+  const response =
+    (await verificationsApi(request, env)) ??
+    (await releaseArtifactsApi(request, env)) ??
+    (await privateApi(request, env));
   if (response) return response;
 
   // /assets/ is here because a request for an existing file never gets this
@@ -51,6 +55,9 @@ export default {
 
   /** Runs every hour: see the crons in wrangler.toml. */
   async scheduled(_controller, env) {
-    await deleteUnusedIcons(env);
+    // Neither may keep the other from running.
+    const results = await Promise.allSettled([deleteUnusedIcons(env), deleteDelistedManifests(env)]);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

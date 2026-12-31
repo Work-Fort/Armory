@@ -21,7 +21,7 @@ function jcs(value: JsonValue): string {
 
 /**
  * The text that is hashed: the app as the catalog writes it, without what Armory adds
- * to the manifest (icon_url, verification and entry_digest).
+ * to the manifest (icon_url, verification, entry_digest and release_artifacts).
  */
 export function canonicalEntry(app: CatalogApp): string {
   const written = toJson(CatalogAppSchema, app, WRITE_OPTIONS) as JsonObject;

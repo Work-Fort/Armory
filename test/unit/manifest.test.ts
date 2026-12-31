@@ -236,7 +236,7 @@ describe("validateManifest", () => {
 
   it("knows every key of the Proto types", () => {
     const names = (schema: { fields: { name: string }[] }) => schema.fields.map(({ name }) => name).sort();
-    expect([...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest"].sort()).toEqual(names(CatalogAppSchema));
+    expect([...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest", "release_artifacts"].sort()).toEqual(names(CatalogAppSchema));
     expect([...MANIFEST_KEYS.author].sort()).toEqual(names(CatalogAuthorSchema));
     expect([...MANIFEST_KEYS.command].sort()).toEqual(names(CatalogCommandSchema));
     expect([...MANIFEST_KEYS.container].sort()).toEqual(names(CatalogContainerSchema));

@@ -113,6 +113,42 @@ Results are read with a session, never with an ingest token:
 - **The catalog** has the latest stable result for each platform build of the published revision, as `verification` (`src/worker/verification-records.ts`). It has no text from the report. A result whose platform or versions don't have their exact form is left out, and an older one never takes its place.
 - **The catalog's version** goes up in the transaction that stores a result, and only if the result changes what the catalog says.
 
+## Release artifacts
+
+`src/worker/release-artifacts.ts` binds a revision to the exact objects of its image in the public artifact storage (R2). The published binding is `release_artifacts` in the catalog, described in `ReleaseArtifactBinding` of `workfort/armory/v1/catalog.proto`. Clients get the objects directly from the storage, at `<artifact_base_url>/manifests/sha256/<hex>` and `<artifact_base_url>/blobs/sha256/<hex>`. Armory never passes the bytes on. In the bucket, the keys start with `v1/`.
+
+`POST /api/v1/release-artifacts` registers the objects of a pending or published revision, after the caller stored and verified them:
+
+```json
+{
+  "submission_id": "<ID>",
+  "revision": 1,
+  "artifact_base_url": "https://artifacts.example.org/v1",
+  "source_index_digest": "sha256:<hex>",
+  "platforms": [
+    {
+      "platform": "linux/amd64",
+      "platform_manifest_digest": "sha256:<hex>",
+      "manifest_media_type": "application/vnd.oci.image.manifest.v1+json",
+      "manifest_size_bytes": 1024,
+      "config_digest": "sha256:<hex>",
+      "config_media_type": "application/vnd.oci.image.config.v1+json",
+      "config_size_bytes": 2048,
+      "total_size_bytes": 1051648,
+      "layers": [
+        { "digest": "sha256:<hex>", "media_type": "application/vnd.oci.image.layer.v1.tar+gzip", "size_bytes": 1048576 }
+      ]
+    }
+  ]
+}
+```
+
+- **Access** needs `Authorization: Bearer <token>` with one of `ARTIFACT_PUBLISH_TOKENS`, or an admin's session.
+- **The image** must be the one that the revision pins. `source_index_digest` is the pinned digest. Without an index, leave it out: the pinned digest is then that of the only platform manifest. Anything else is a 422 `artifact_mismatch`.
+- **Sizes** are numbers or decimal strings. `total_size_bytes` counts each digest once and is at most 1 GiB for each platform.
+- **A binding never changes.** The same request again gets the same answer with a 200 instead of a 201, and other artifacts for the revision a 409 `conflicting_release`.
+- **Delisting** deletes the manifests of all the app's releases from the bucket, except those that another published app has. Blobs stay. A manifest that a pending submission has is deleted only when that submission is closed. The hourly cron trigger does that, and tries again what failed.
+
 ## Local sign-in
 
 To sign in locally, create a GitHub OAuth app with the callback URL `http://localhost:8787/auth/github/callback` and put `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_IDS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
@@ -155,6 +191,12 @@ Verification has its own, set the same way:
 
   `endpoint` is only the origin, without the bucket. `region` may be left out, and is then `auto`.
 - `VERIFICATION_TRUSTED_SUITES_JSON` (optional): a JSON array of further `MicrofrontendVerificationSuite` objects. If it is not valid, new reports get a 503.
+
+Release artifacts have their own too, all optional:
+
+- `ARTIFACT_PUBLISH_TOKENS` (secret): the bearer tokens that may register artifacts, separated by commas. Without any, only admins can.
+- `ARTIFACTS_BUCKET`: the R2 bucket, bound with `[[env.production.r2_buckets]]` in `wrangler.toml`, in place of `r2_buckets = []`, once it exists. Without it, delisting deletes no manifests until it is bound.
+- `ARTIFACT_PURGE_ZONE_ID` and `ARTIFACT_PURGE_API_TOKEN` (secret): the Cloudflare zone of the artifacts' domain, and a token that may only purge its cache. Without them, the edge cache can keep serving the manifests of a delisted app.
 
 ## License
 

@@ -3,6 +3,7 @@
 // the service that coordinated the run. The checks and their order are those of
 // workfort/armory/v1/verification.proto.
 import { IngestVerificationResponseSchema, ShellChannel, VerificationOutcome } from "@workfort/proto";
+import { refuseBearer } from "./bearer";
 import { readAtMost } from "./body";
 import {
   canonicalBindings, evidenceBindings, readBindings, reportBindings, UNBOUND, type EvidenceBindings,
@@ -13,7 +14,7 @@ import {
   compareBytes, latestFirst, publicEntry, publicFacts, selectPublic, type PublicRow,
 } from "./verification-records";
 import {
-  configList, DIGEST, evidenceStores, readReport, REPORT_TYPE, trustedSuites, type ReadReport, type Trust,
+  DIGEST, evidenceStores, readReport, REPORT_TYPE, trustedSuites, type ReadReport, type Trust,
 } from "./verification-report";
 import { JSON_TYPE, messageJson, sha256Hex } from "./wire";
 
@@ -24,26 +25,6 @@ const REPORT_MAX = 1024 * 1024;
 /** Of the HTTP body, which also has the bound evidence. */
 const BODY_MAX = 4 * 1024 * 1024;
 const UINT32_MAX = 0xffff_ffff;
-
-const sha256 = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-
-/** Returns the refusal, if any. A session cookie never counts. */
-async function refuseCaller(request: Request, env: Cloudflare.Env): Promise<Response | undefined> {
-  const token = /^Bearer +([\w.~+/-]+=*)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
-  if (token === undefined) {
-    return errorResponse(401, "unauthenticated", "a bearer token is required", {
-      headers: { "WWW-Authenticate": "Bearer" },
-    });
-  }
-  // Hashed, so that all have the same length, and compared with every token, so
-  // that the time doesn't tell which one was close.
-  const given = await sha256(token);
-  let allowed = false;
-  for (const known of await Promise.all(configList(env.VERIFICATION_INGEST_TOKENS).map(sha256))) {
-    if (crypto.subtle.timingSafeEqual(given, known)) allowed = true;
-  }
-  return allowed ? undefined : errorResponse(403, "forbidden", "the token may not hand in verifications");
-}
 
 export interface Ingest {
   submission_id: string;
@@ -322,7 +303,8 @@ async function tryStore(
 }
 
 async function ingestVerification(request: Request, env: Cloudflare.Env): Promise<Response> {
-  const refused = await refuseCaller(request, env);
+  // A session cookie never counts.
+  const refused = await refuseBearer(request, env.VERIFICATION_INGEST_TOKENS, "the token may not hand in verifications");
   if (refused) return refused;
   const ingest = await readIngest(request);
   if (ingest instanceof Response) return ingest;
