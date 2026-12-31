@@ -82,6 +82,13 @@ export const iconPath = (url: string | undefined) => /\/icons\/[0-9a-f]{64}\.(?:
 export const outsideLink = (url: string, text: string) =>
   /^https:\/\//.test(url) ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${text}</a>` : html`${text}`;
 
+/** The link to the list that a page belongs to. */
+export const backLink = (href: string, text: string) => html`
+  <a class="back" href=${href}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m15 18-6-6 6-6" />
+    </svg>${text}</a>`;
+
 export const pager = (list: { total: number; page: number; limit: number }, go: (page: number) => void) =>
   list.total > list.limit
     ? html`<void-pagination

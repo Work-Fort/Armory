@@ -53,7 +53,7 @@ export class SubmitPage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Submit an app – WorkFort Armory";
+    document.title = "Submit an app | WorkFort Armory";
     void this.load();
   }
 

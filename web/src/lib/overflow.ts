@@ -52,7 +52,7 @@ export const pillRow = (pills: readonly TemplateResult[]) => html`
 
 export const TAGS_SHOWN = 2;
 
-const tagBadge = (tag: string) => html`<void-badge size="sm" variant="outline" color="success">${tag}</void-badge>`;
+export const tagBadge = (tag: string) => html`<void-badge size="sm" variant="outline" color="success">${tag}</void-badge>`;
 
 /** The first tags of an app. If there are more, a three-dot button at the end of the row opens the list of all of them. */
 export const tagRow = (tags: readonly string[]) => html`
