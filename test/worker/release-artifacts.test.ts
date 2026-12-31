@@ -529,6 +529,105 @@ it("artifact_gc_retains_shared_layers_across_live_releases", async () => {
   expect(await env.DB.prepare("SELECT count(*) AS n FROM release_artifact_objects").first("n")).toBe(0);
 });
 
+it("rejected_submission_artifacts_are_superseded_and_collected", async () => {
+  const [platform, sibling, live] = [await storePlatform("slate"), await storePlatform("slate 2"), await storePlatform("slate 3")];
+  const id = await submit("slate", { platforms: [platform] });
+  await register(id, { platforms: [platform] });
+  // A refused rejection changes nothing.
+  await refused(admin(`submissions/${id}/reject`, { revision: 2, reason: "no" }), 409, "stale_revision");
+  expect(await releaseOf(id)).toMatchObject({ status: "active", superseded_at: null });
+  await reject(id);
+  expect(await releaseOf(id)).toMatchObject({ status: "superseded", superseded_at: expect.any(String) as string });
+  await age(id, 29);
+  await collect();
+  expect(await kept(platform)).toEqual([true, true, true, true]);
+  await age(id, 31);
+  await collect();
+  expect(await kept(platform)).toEqual([false, false, false, false]);
+  expect(await links(id)).toBe(0);
+
+  // Also when it is rejected because another submission for the app is approved.
+  await bucket().put(artifactKey("layer", live.layers[0]?.digest ?? ""), "shared layer");
+  const other = await submit("slate", { platforms: [sibling] });
+  await register(other, { platforms: [sibling] });
+  const approved = await jsonOf<{ submission: { id: string } }>(send("/api/v1/submissions", {
+    method: "POST", token: await signIn(2, "bob"), json: { app: appOf("slate", { platforms: [live] }) },
+  }), 201);
+  await register(approved.submission.id, { platforms: [live] });
+  await approve(approved.submission.id);
+  expect(await releaseOf(other)).toMatchObject({ status: "superseded" });
+  expect(await releaseOf(approved.submission.id)).toMatchObject({ status: "active", superseded_at: null });
+  await age(other, 31);
+  await collect();
+  expect(await kept(sibling)).toEqual([false, false, true, false]);
+  expect(await kept(live)).toEqual([true, true, true, true]);
+});
+
+it("transferred_app_supersedes_the_artifacts_of_its_rejected_submission", async () => {
+  const [live, platform] = [await storePlatform("slate"), await storePlatform("slate 2")];
+  const { id: publishedId } = await publish("slate", { platforms: [live] });
+  const id = await submit("slate", { platforms: [platform] }, "0.2.0");
+  await register(id, { platforms: [platform] });
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ id: 2, login: "bob", type: "User" }));
+  await jsonOf(admin("apps/slate/transfer-owner", { github_user_id: "2", github_login: "bob" }), 204);
+  expect(await releaseOf(id)).toMatchObject({ status: "superseded", superseded_at: expect.any(String) as string });
+  expect(await releaseOf(publishedId)).toMatchObject({ status: "active", superseded_at: null });
+});
+
+it("withdrawn_submission_artifacts_are_superseded_and_collected_except_published_blobs", async () => {
+  const [live, platform] = [await storePlatform("board"), await storePlatform("slate")];
+  const board = await publish("board", { platforms: [live] });
+  const id = await submit("slate", { platforms: [platform] });
+  await register(id, { platforms: [platform] });
+  const withdraw = (token: string) => send(`/api/v1/submissions/${id}/withdraw`, { method: "POST", token });
+  await jsonOf(withdraw(await signIn(2, "bob")), 404);
+  expect(await releaseOf(id)).toMatchObject({ status: "active", superseded_at: null });
+  await jsonOf(withdraw(publisher), 200);
+  expect(await releaseOf(id)).toMatchObject({ status: "superseded", superseded_at: expect.any(String) as string });
+  await age(id, 29);
+  await collect();
+  expect(await kept(platform)).toEqual([true, true, true, true]);
+  await age(id, 31);
+  await collect();
+  expect(await kept(platform)).toEqual([false, false, true, false]);
+  expect(await kept(live)).toEqual([true, true, true, true]);
+  expect(await releaseOf(board.id)).toMatchObject({ status: "active", superseded_at: null });
+});
+
+it("replaced_pending_revision_artifacts_are_superseded_without_affecting_the_published_release", async () => {
+  const [live, first, second] = [await storePlatform("slate"), await storePlatform("slate 2"), await storePlatform("slate 3")];
+  const { id: publishedId, binding } = await publish("slate", { platforms: [live] });
+  const id = await submit("slate", { platforms: [first] }, "0.2.0");
+  const replaced = await register(id, { platforms: [first] });
+  const edit = (expected: number) => send(`/api/v1/submissions/${id}`, {
+    method: "PUT", token: publisher, json: { app: appOf("slate", { platforms: [second] }, "0.2.1"), expected_revision: expected },
+  });
+  const states = async () => (await env.DB.prepare(
+    `SELECT a.release_id, a.status, a.superseded_at IS NOT NULL AS dated FROM release_artifacts AS a
+     JOIN submission_revisions AS r ON r.id = a.submission_revision_id WHERE r.submission_id = ? ORDER BY r.revision_number`,
+  ).bind(id).all()).results;
+  await refused(edit(2), 409, "stale_revision");
+  expect(await states()).toEqual([{ release_id: replaced.release_id, status: "active", dated: 0 }]);
+
+  await jsonOf(edit(1), 200);
+  const next = await jsonOf<{ release_artifacts: Binding }>(
+    post({ ...bodyOf(id, { platforms: [second] }), revision: 2 }), 201,
+  );
+  expect(await states()).toEqual([
+    { release_id: replaced.release_id, status: "superseded", dated: 1 },
+    { release_id: next.release_artifacts.release_id, status: "active", dated: 0 },
+  ]);
+  expect(await releaseOf(publishedId)).toMatchObject({ status: "active", superseded_at: null });
+  expect(await published("slate")).toEqual([binding, binding, binding]);
+
+  await env.DB.prepare("UPDATE release_artifacts SET superseded_at = '2026-01-01T00:00:00.000Z' WHERE release_id = ?")
+    .bind(replaced.release_id).run();
+  await collect();
+  expect(await kept(first)).toEqual([false, false, true, false]);
+  expect(await kept(second)).toEqual([true, true, true, true]);
+  expect(await kept(live)).toEqual([true, true, true, true]);
+});
+
 it("deletes a limited number of expired objects at a time", async () => {
   const { id } = await publish("slate", await storeImage("slate"));
   await publish("slate", { platforms: [await storePlatform("slate 2")] }, "0.2.0");

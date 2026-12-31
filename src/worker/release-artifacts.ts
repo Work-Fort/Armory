@@ -269,6 +269,20 @@ function mismatches(manifestJson: string, { platforms, source_index_digest: inde
   return errors;
 }
 
+/**
+ * Supersedes the releases that can't be published any more: those of closed submissions and of
+ * replaced revisions, so that their objects are collected. Goes in the transaction that closes
+ * or edits the submission, after that change. `scope` is a condition for the submissions `s`.
+ */
+export const supersedeUnpublished = (env: Cloudflare.Env, now: string, scope: string, values: unknown[]) =>
+  env.DB.prepare(
+    `UPDATE release_artifacts SET status = 'superseded', superseded_at = ?
+     WHERE status = 'active' AND submission_revision_id IN (
+       SELECT r.id FROM submissions AS s JOIN submission_revisions AS r ON r.submission_id = s.id
+       WHERE ${scope} AND (s.status IN ('rejected', 'withdrawn') OR r.revision_number < s.latest_revision)
+         AND NOT EXISTS (SELECT 1 FROM apps WHERE published_revision_id = r.id))`,
+  ).bind(now, ...values);
+
 async function register(request: Request, env: Cloudflare.Env, admin: User | undefined): Promise<Response> {
   const input = await readRegistration(request);
   if (input instanceof Response) return input;

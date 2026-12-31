@@ -9,6 +9,7 @@ import {
 } from "@workfort/proto";
 import { readJson } from "./body";
 import { textProblem, validateManifest } from "./manifest";
+import { supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
 import { bootstrapAdmins, requirePublisher, type User } from "./session";
 import { readSummaries, summariesOf } from "./verification-records";
@@ -285,11 +286,12 @@ export async function updateSubmission(
     AND (? OR NOT EXISTS (
       SELECT 1 FROM apps WHERE apps.id = s.app_id AND apps.owner_github_id <> s.submitter_github_id))`;
   const values = [id, user.id, draft.expectedRevision, user.isAdmin ? 1 : 0];
-  const [, updated, current] = await env.DB.batch([
+  const [, updated, , current] = await env.DB.batch([
     insertRevision(env, draft, now, editable, values, "s.latest_revision + 1"),
     env.DB.prepare(
       `UPDATE submissions AS s SET latest_revision = latest_revision + 1, updated_at = ? WHERE ${editable}`,
     ).bind(now.toISOString(), ...values),
+    supersedeUnpublished(env, now.toISOString(), "s.id = ? AND s.submitter_github_id = ?", [id, user.id]),
     selectOwn(env, id, user),
   ]);
   const row = current?.results[0] as SubmissionRow | undefined;
@@ -315,11 +317,13 @@ export async function withdrawSubmission(
 ): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
-  const [updated, current] = await env.DB.batch([
+  const now = new Date().toISOString();
+  const [updated, , current] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE submissions SET status = 'withdrawn', updated_at = ?
        WHERE id = ? AND submitter_github_id = ? AND status = 'pending'`,
-    ).bind(new Date().toISOString(), id, user.id),
+    ).bind(now, id, user.id),
+    supersedeUnpublished(env, now, "s.id = ? AND s.submitter_github_id = ?", [id, user.id]),
     selectOwn(env, id, user),
   ]);
   const row = current?.results[0];
