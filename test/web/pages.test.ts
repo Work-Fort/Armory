@@ -155,14 +155,24 @@ it("approves only the revision on the page, and shows the newer one after a conf
   await vi.waitFor(() => { expect(page.querySelector("[data-notice]")?.textContent).toContain("Revision 2 is published"); });
 });
 
-it.each([true, false])("shows the controls for admins only to configured ones (%s)", async (bootstrap) => {
+it.each([true, false])("lets every admin add admins and remove those not configured (configured: %s)", async (bootstrap) => {
   signIn(true);
-  serve(() => [200, { items: [{ github_user_id: "7", is_bootstrap: bootstrap }, { github_user_id: "8", github_login: "other" }], total: 2, page: 1, limit: 25 }]);
+  const items = [
+    { github_user_id: "1", github_login: "root", is_bootstrap: true },
+    { github_user_id: "7", github_login: "me", is_bootstrap: bootstrap },
+    { github_user_id: "8", github_login: "other" },
+  ];
+  serve(() => [200, { items, total: 3, page: 1, limit: 25 }]);
   const page = show("armory-admins");
   await find(page, "table");
-  expect(page.querySelector("[data-add-admin]") !== null).toBe(bootstrap);
-  expect(page.querySelector("[data-remove]") !== null).toBe(bootstrap);
-  expect(page.querySelector("[data-read-only]") !== null).toBe(!bootstrap);
+  expect(page.querySelector("[data-add-admin]")).not.toBeNull();
+  expect(page.querySelector("[data-read-only]")).toBeNull();
+  expect(page.querySelector("th[data-stack=actions]")?.textContent).toBe("Actions");
+  const actions = [...page.querySelectorAll("tbody tr")].map((row) => {
+    const cell = row.querySelector("td:last-child");
+    return [cell?.textContent.trim(), cell?.querySelector("[data-remove]") !== null];
+  });
+  expect(actions).toEqual(items.map((item) => item.is_bootstrap ? ["Configured", false] : ["Remove", true]));
 });
 
 it("says what delisting does not do, and needs a reason", async () => {

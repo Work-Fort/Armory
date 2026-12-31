@@ -521,15 +521,29 @@ describe("admins", () => {
     ]);
   });
 
-  it("lets only those from the configuration add and remove them", async () => {
-    const carol = await signIn(3, "Carol");
+  it("lets those from the table add and remove others from it, but not change the configured ones", async () => {
     await empty(post("/admins", CAROL));
-    await addAdmin(1);
-    const bob = { github_user_id: "2", github_login: "bob" };
-    await refused(post("/admins", bob, carol), 403, "not_bootstrap_admin");
-    for (const id of [1, 3, ROOT]) await refused(remove(`/admins/${String(id)}`, carol), 403, "not_bootstrap_admin");
-    expect(await read("/admins", carol)).toMatchObject({ total: 3 });
-    expect(await log()).toHaveLength(1);
+    const carol = await signIn(3, "Carol");
+    const bob = await signIn(2, "bob");
+    await refused(call(bob, "GET", `${ADMIN}/admins`), 403, "not_admin");
+    await empty(post("/admins", { github_user_id: "2", github_login: "bob" }, carol));
+    expect(await read("/admins", bob)).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ github_user_id: "2", added_by_github_id: "3" })]) as unknown, total: 3,
+    });
+    // Also the admin who added them.
+    await empty(remove("/admins/3", bob));
+    await refused(call(carol, "GET", `${ADMIN}/admins`), 403, "not_admin");
+
+    const configured = { github_user_id: ROOT, github_login: "root" };
+    await refused(remove(`/admins/${String(ROOT)}`, bob), 409, "bootstrap_admin");
+    await refused(post("/admins", configured, bob), 409, "bootstrap_admin");
+    await refused(post("/blocked-publishers", { ...configured, reason: "x" }, bob), 409, "bootstrap_admin");
+    expect(await read("/admins")).toMatchObject({ items: [{ github_user_id: "100" }, { github_user_id: "2" }], total: 2 });
+    expect(await log()).toMatchObject([
+      { action: "remove_admin", actor_github_id: "2", target_id: "3", details: { github_login: "Carol" } },
+      { action: "add_admin", actor_github_id: "3", target_id: "2", details: { github_login: "bob" } },
+      { action: "add_admin", actor_github_id: "100", target_id: "3", details: { github_login: "Carol" } },
+    ]);
   });
 
   it("can't change those from the configuration, or add a blocked user", async () => {

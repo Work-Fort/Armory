@@ -82,7 +82,7 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
 | `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
 | `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
-| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Only those in `ADMIN_GITHUB_IDS` may add or remove admins, and they can't be removed |
+| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Any admin may add or remove admins, and those in `ADMIN_GITHUB_IDS` can't be removed |
 | `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish. An admin can't be blocked: remove them as admin first |
 | `GET audit-log?page=&limit=` | Every admin action, newest first |
 
