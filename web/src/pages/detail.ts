@@ -132,10 +132,9 @@ function facts(app: CatalogApp, detail: AppDetail) {
             ${fact("Published by", `${detail.ownerLogin} on GitHub`)}
             ${fact("Platforms", container?.platforms.join(", "))}
             ${longFact("WorkFort checks", scopeChecks(app))}
-            ${app.minScopeVersion || app.minVoidableUi
+            ${app.minScopeVersion
               ? fact("Needs", html`<span class="pills">
-                  ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">WorkFort ${app.minScopeVersion} or later</void-badge>` : nothing}
-                  ${app.minVoidableUi ? html`<void-badge size="sm" variant="outline">Voidable UI ${app.minVoidableUi} or later</void-badge>` : nothing}
+                  <void-badge size="sm" variant="outline">WorkFort ${app.minScopeVersion} or later</void-badge>
                 </span>`)
               : nothing}
             ${longFact("Image", html`<code class="image">${container?.image}</code>`)}

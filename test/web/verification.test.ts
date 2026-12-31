@@ -57,7 +57,7 @@ describe("labels", () => {
       ["Baseline did not pass", "default"], ["Not compared", "default"],
     ]);
     expect(["source", "journeys", "other", "deep_link"].map(coverageLabel)).toEqual([
-      "Source checks (voidable check) did not run", "No app journeys declared", "Other checks did not run", "Check did not run: deep_link",
+      "Source checks did not run", "No app journeys declared", "Other checks did not run", "Check did not run: deep_link",
     ]);
   });
 });
@@ -77,7 +77,7 @@ describe("the app page", () => {
     ] })]);
     const fact = await factOf();
     expect(textsOf(fact as Element, "[data-platform]")).toEqual([
-      "linux/amd64: Passed (WorkFort 0.80.0) Not covered: No app journeys declared, Source checks (voidable check) did not run",
+      "linux/amd64: Passed (WorkFort 0.80.0) Not covered: No app journeys declared, Source checks did not run",
       "linux/arm64: Inconclusive (WorkFort 0.80.0)",
     ]);
     expect(textOf(fact)).not.toMatch(/safe/i);
@@ -113,7 +113,7 @@ describe("the publisher's submissions", () => {
     expect([...page.querySelectorAll("[data-verifications] li")].map((row) => textsOf(row, ".pills > *"))).toEqual([
       ["linux/amd64", "stable", "Passed", "View report"], ["linux/amd64", "candidate", "Inconclusive", "View report"],
     ]);
-    expect(textsOf(page, "[data-verifications] .muted")).toEqual(["Not covered: Source checks (voidable check) did not run"]);
+    expect(textsOf(page, "[data-verifications] .muted")).toEqual(["Not covered: Source checks did not run"]);
     (await find(page, "[data-report=ver_2]")).click();
     const dialog = await find(page, "armory-verification-dialog void-dialog[open]");
     await vi.waitFor(() => { expect(dialog.textContent).toContain("Not found"); });
@@ -162,7 +162,7 @@ describe("the review page", () => {
     expect(textsOf(results as Element, "th")).toEqual(["Platform", "Channel", "Result", "WorkFort", "Missing coverage", "Recorded", "Report"]);
     const cells = textsOf(results as Element, "td");
     expect(cells.slice(0, 5)).toEqual(["linux/amd64", "candidate", "Failed", "0.81.0-rc.1", "None"]);
-    expect(cells.slice(7, 12)).toEqual(["linux/amd64", "stable", "Passed", "0.80.0", "Source checks (voidable check) did not run"]);
+    expect(cells.slice(7, 12)).toEqual(["linux/amd64", "stable", "Passed", "0.80.0", "Source checks did not run"]);
     expect(cells[6]).toBe("View report");
     expect(textOf(section.querySelector("h3"))).toBe("Candidate shell checks");
     expect(textOf(section.querySelector("[data-comparisons] > p")))
@@ -269,7 +269,7 @@ describe("the report dialog", () => {
     expect(textOf(dialog.querySelector("[data-summary]")))
       .toBe(`${subject.image.platform} · WorkFort ${verifier.shell_version ?? ""} (stable) · Suite ${verifier.suite_version ?? ""}`);
     expect(textsOf(dialog, "h3")).toEqual(["Not covered", "Findings", "Evidence"]);
-    expect(textsOf(dialog, "[data-section=coverage] li")).toEqual([`Source checks (voidable check) did not run${HTML}`]);
+    expect(textsOf(dialog, "[data-section=coverage] li")).toEqual([`Source checks did not run${HTML}`]);
     expect(textsOf(dialog, "[data-section=findings] li")).toEqual(
       ["Failure", "Version warning", "Component warning", "Visual note"].map((label) => `${label} some_code${HTML}`),
     );

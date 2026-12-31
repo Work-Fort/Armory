@@ -142,7 +142,7 @@ export const comparisonBadge = (result: string) =>
   );
 
 const COVERAGE_LABELS: Record<string, string> = {
-  source: "Source checks (voidable check) did not run",
+  source: "Source checks did not run",
   journeys: "No app journeys declared",
   other: "Other checks did not run",
 };

@@ -208,7 +208,7 @@ const textsOf = (root: Element | null | undefined, selector: string) =>
   [...(root?.querySelectorAll(selector) ?? [])].map((element) => element.textContent.replace(/\s+/g, " ").trim());
 
 it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
-  const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"], min_scope_version: "0.80.0" });
+  const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"], min_scope_version: "0.80.0", min_voidable_ui: "0.40.0" });
   const box = page.querySelector("aside > void-panel");
   expect(textsOf(box, "dt")).toEqual([
     "Version", "Made by", "License", "Links", "Tags",
@@ -220,7 +220,8 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
     ["Code", "https://github.com/example-org/example-app"], ["Documentation", "https://example.org/docs"],
   ]);
   expect(textsOf(values[4], "void-badge[color=success]")).toEqual(["productivity", "notes", "agents"]);
-  expect(textsOf(values[8], "void-badge")[0]).toBe("WorkFort 0.80.0 or later");
+  expect(textsOf(values[8], "void-badge")).toEqual(["WorkFort 0.80.0 or later"]);
+  expect(page.textContent).not.toContain("Voidable UI");
   document.body.replaceChildren();
 
   // Without the optional facts and tags.
@@ -229,6 +230,12 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
     "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "WorkFort checks", "Image", "Updated",
   ]);
   expect(textsOf(plain, "aside .tags void-badge")).toEqual(["productivity"]);
+  document.body.replaceChildren();
+
+  // The oldest Voidable UI version is not for people who install apps.
+  const voidableOnly = await detailOf({ min_scope_version: undefined, min_voidable_ui: "0.40.0" });
+  expect(textsOf(voidableOnly, "aside dt")).not.toContain("Needs");
+  expect(voidableOnly.textContent).not.toContain("Voidable UI");
 });
 
 it("detail_page_title_uses_pipe_separator", async () => {
