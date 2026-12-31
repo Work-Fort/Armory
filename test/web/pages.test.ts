@@ -298,3 +298,20 @@ it("catalog_category_sidebar_renders_icon_name_count_and_selected_state", async 
   router.dispatchEvent(new Event("change"));
   await vi.waitFor(() => { expect(rows().map(({ current }) => current)).toEqual(["page", null, null, null]); });
 });
+
+it("catalog_result_count_hidden_on_unfiltered_all_apps_and_shown_when_filtered", async () => {
+  serve(({ path }) => [200, path.includes("categories")
+    ? { categories: [{ name: "media", count: 2 }] }
+    : { items: [listed()], total: 2, page: 1, limit: 24 }]);
+  const page = show("armory-catalog");
+  await find(page, ".app-card");
+  expect(page.querySelector(".result-count")).toBeNull();
+  for (const search of ["?q=example", "?category=media", "?q=example&category=media"]) {
+    history.replaceState(null, "", `/${search}`);
+    router.dispatchEvent(new Event("change"));
+    expect((await find(page, ".result-count")).textContent, search).toBe("2 apps");
+    history.replaceState(null, "", "/");
+    router.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => { expect(page.querySelector(".result-count"), `after ${search}`).toBeNull(); });
+  }
+});

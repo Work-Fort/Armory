@@ -172,8 +172,12 @@ export class CatalogPage extends View<State> {
       category: app?.category ?? "",
       tags: this.state.tags.get(app?.id ?? "") ?? [],
     })));
+    // Without a filter, the count is next to "All apps" already.
+    const count = q.trim() || category
+      ? html`<p class="result-count" role="status">${list.total === 1 ? "1 app" : `${list.total.toLocaleString()} apps`}</p>`
+      : nothing;
     return html`
-      <p class="result-count" role="status">${list.total === 1 ? "1 app" : `${list.total.toLocaleString()} apps`}</p>
+      ${count}
       <void-card-grid aria-busy=${busy ? "true" : "false"}>
         ${repeat(list.items, (item) => item.app?.id, (item, i) => card(item, tags[i] ?? []))}
       </void-card-grid>

@@ -155,6 +155,11 @@ void-alert-description ul {
 
 /* Catalog */
 
+/* One sentence: on one line where there is room for it. */
+armory-catalog void-page-head > p {
+  max-width: none;
+}
+
 .catalog {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
@@ -173,10 +178,6 @@ void-alert-description ul {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
-}
-
-.catalog-side [aria-current="page"] .category-icon {
-  color: var(--void-color-success);
 }
 
 .category-name {
