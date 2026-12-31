@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { UserProfileSchema } from "@workfort/proto";
 import "@voidable/ui/components/button";
 import "@voidable/ui/components/dropdown-menu";
+import "@voidable/ui/components/popover";
 import { beforeEach, expect, it, vi } from "vitest";
 import "../../web/src/app";
 import { navigate } from "../../web/src/lib/router";
@@ -134,12 +135,76 @@ it("catalog_and_queue_pill_rows_cap_visible_items_with_overflow_summary", async 
     return [...element.querySelectorAll(".pills")].map((row) => ({ pills: texts(row, "void-badge"), more: texts(row, ".muted") }));
   };
   expect(await rows("armory-catalog")).toEqual([
-    { pills: ["productivity", "/c0", "/c1"], more: ["+3 more"] },
-    { pills: ["productivity", "/c0", "/c1"], more: [] },
+    // The commands are on the app's own page.
+    { pills: ["productivity"], more: [] },
+    { pills: ["productivity"], more: [] },
   ]);
   // What is wrong comes before what only changed, so it is never among the hidden ones.
   expect(await rows("armory-queue")).toEqual([
     { pills: ["Verification failed", "Image", "Variables"], more: ["+2 more"] },
     { pills: ["Image", "Variables", "Volumes"], more: [] },
   ]);
+});
+
+const catalogOf = async (apps: object[]) => {
+  serve(({ path }) => [200, path.includes("categories")
+    ? { categories: [] }
+    : page(apps.map((change, i) => ({ app: { ...exampleManifest(`app-${String(i)}`), ...change } })))]);
+  const element = show("armory-catalog");
+  await find(element, ".app-card");
+  return [...element.querySelectorAll(".app-card")];
+};
+const shownTags = (card: Element) =>
+  [...card.querySelectorAll(".pills void-badge")].filter((badge) => !badge.closest("void-popover-content")).map((badge) => badge.textContent);
+
+it("catalog_card_orders_category_first_then_popular_tags_with_overflow_popover", async () => {
+  const cards = await catalogOf([
+    // "search" is in three apps, "agents" in two, and the category is only in this one.
+    { category: "communication", tags: ["files", "agents", "communication", "search", "files"] },
+    { category: "productivity", tags: ["search", "agents"] },
+    { category: "development", tags: ["search"] },
+    { category: "development", tags: [] },
+  ]);
+  expect(cards.map(shownTags)).toEqual([
+    ["communication", "search"], ["productivity", "search"], ["development", "search"], ["development"],
+  ]);
+  const triggers = cards.map((card) => card.querySelector<HTMLElement>("[aria-label='More tags']"));
+  expect(triggers.map((trigger) => trigger !== null)).toEqual([true, true, false, false]);
+
+  const all = [["communication", "search", "agents", "files"], ["productivity", "search", "agents"]];
+  for (const [i, tags] of all.entries()) {
+    const popover = await find(cards[i] ?? document.body, "void-popover");
+    const trigger = await find(popover, "[aria-label='More tags']");
+    const content = await find(popover, "void-popover-content");
+    // The button is at the right edge of the card, so its list opens from that edge.
+    expect(popover.getAttribute("align")).toBe("end");
+    for (const activate of [() => { trigger.click(); }, () => press(trigger, "Enter"), () => press(trigger, " ")]) {
+      expect(popover.hasAttribute("open")).toBe(false);
+      activate();
+      // Space presses a button when it is released.
+      trigger.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+      await vi.waitFor(() => { expect(popover.hasAttribute("open")).toBe(true); });
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      expect(texts(content, "li")).toEqual(tags);
+      press(content, "Escape");
+      await vi.waitFor(() => { expect(popover.hasAttribute("open")).toBe(false); });
+    }
+  }
+  // Opening the list doesn't open the app.
+  expect(location.pathname).toBe("/");
+});
+
+it("catalog_card_renders_cleanly_with_category_only", async () => {
+  const [card, ...others] = await catalogOf([
+    { label: "Notes", version: "1.2.0", tagline: "Shared notes", category: "writing", author: { name: "WorkFort" } },
+    { category: "writing", author: undefined },
+  ]);
+  expect(others).toHaveLength(1);
+  expect(card && shownTags(card)).toEqual(["writing"]);
+  expect(card?.querySelector("void-popover, void-button")).toBeNull();
+  expect(card?.querySelector("void-card-title")?.textContent).toBe("Notes");
+  expect(card?.querySelector("void-card-description")?.textContent).toBe("Shared notes");
+  expect(card?.querySelector(".app-card-meta")?.textContent).toBe("v1.2.0 by WorkFort");
+  expect(others[0]?.querySelector(".app-card-meta")?.textContent).toBe("v0.1.0");
+  expect(card?.textContent).not.toContain("/example");
 });
