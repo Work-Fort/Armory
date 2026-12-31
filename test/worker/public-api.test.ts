@@ -88,8 +88,8 @@ describe("GET /catalog.json", () => {
     await addApp("gone", { status: "delisted" });
     const body = await (await get("/catalog.json")).json<{ apps: unknown[] }>();
     expect(body.apps).toEqual([
-      { ...first, icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
-      { ...second, entry_digest },
+      { ...first, tags: [], icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
+      { ...second, tags: [], entry_digest },
     ]);
     const { catalog, warnings } = parseCatalog(body);
     expect(warnings).toEqual([]);
@@ -239,7 +239,7 @@ describe("GET /api/v1/apps/:id", () => {
     expect(response.headers.get("Cache-Control")).toBe(CACHED);
     expect(await response.json()).toEqual({
       app: {
-        app: { ...manifest, icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
+        app: { ...manifest, tags: [], icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
         owner_login: "octocat",
         created_at: NOW,
         updated_at: NOW,

@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { JsonObject } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
+import worker from "../../src/worker/index";
 import { contractEntries, goldenEntries, manifestOf } from "../fixtures/catalog-entry-vectors";
-import { addAdmin, send, signIn } from "./client";
+import { exampleManifest } from "../fixtures/example-app";
+import { addAdmin, ORIGIN, send, signIn } from "./client";
 import { publicAnswers, publicDigests } from "./public";
 
 const { standard_app: standard, manifest_mutations: mutations, endpoint_samples: samples } = goldenEntries;
 const ADMIN = 1;
 const PUBLISHER = 10;
 
+interface Tagged { id: string; tags: string[] }
+
 /** Submits a manifest and approves it, as a publisher and an admin do. */
-async function publish(publisher: string, admin: string, app: JsonObject) {
+async function publish(publisher: string, admin: string, app: object) {
   const answer = await send("/api/v1/submissions", { method: "POST", token: publisher, json: { app } });
   expect(answer.status).toBe(201);
   const { submission } = await answer.json<{ submission: { id: string } }>();
@@ -48,6 +53,40 @@ it("public_answers_match_the_golden_endpoint_samples", async () => {
     .toEqual([samples.catalog, samples.list_apps_response, samples.get_app_response]);
 });
 
+it("catalog_and_search_api_emit_and_match_app_tags", async () => {
+  await addAdmin(ADMIN);
+  const [admin, publisher] = [await signIn(ADMIN), await signIn(PUBLISHER)];
+  const tagsOf = async (id: string) => {
+    const [catalog, list, detail] = (await publicAnswers(id)) as unknown as
+      [{ apps: Tagged[] }, { items: { app: Tagged }[] }, { app: { app: Tagged } }];
+    return [catalog.apps, list.items.map(({ app }) => app), [detail.app.app]].map((apps) => apps.find((app) => app.id === id)?.tags);
+  };
+  /** The IDs of the apps that a search finds, never from the edge cache. */
+  const found = async (q: string) => {
+    await caches.default.delete(`${ORIGIN}/api/v1/apps?${new URLSearchParams({ q: q.replace("-", " "), category: "", page: "1", limit: "24" }).toString()}`);
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+      new Request<unknown, IncomingRequestCfProperties>(`${ORIGIN}/api/v1/apps?q=${q}`), env, ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    const { items, total } = await response.json<{ items: { app: Tagged }[]; total: number }>();
+    expect(total).toBe(items.length);
+    return items.map(({ app }) => app.id);
+  };
+
+  await publish(publisher, admin, exampleManifest("plain"));
+  await publish(publisher, admin, { ...exampleManifest("tagged"), tags: ["self-hosted", "matrix"] });
+  expect(await tagsOf("tagged")).toEqual(Array(3).fill(["self-hosted", "matrix"]));
+  expect(await tagsOf("plain")).toEqual(Array(3).fill([]));
+  for (const q of ["matrix", "matr", "self-hosted", "hosted"]) expect(await found(q), q).toEqual(["tagged"]);
+
+  // An update takes the old tags out of the index.
+  await publish(publisher, admin, { ...exampleManifest("tagged"), tags: ["federated"] });
+  expect(await tagsOf("tagged")).toEqual(Array(3).fill(["federated"]));
+  expect(await found("matrix")).toEqual([]);
+  expect(await found("federated")).toEqual(["tagged"]);
+});
+
 it("publisher_cannot_supply_entry_digest_in_submission", async () => {
   const token = await signIn(PUBLISHER);
   let id = "";
@@ -55,6 +94,8 @@ it("publisher_cannot_supply_entry_digest_in_submission", async () => {
     const [method, path] = request === "UpdateSubmissionRequest"
       ? ["PUT", `/api/v1/submissions/${id}`]
       : ["POST", "/api/v1/submissions"];
+    // An app can have only one pending submission.
+    if (id && status === 201) await send(`/api/v1/submissions/${id}/withdraw`, { method: "POST", token });
     const answer = await send(path, { method, token, json: { app } });
     const json = await answer.json<{ code?: string; errors?: { location: string }[]; submission?: { id: string; app: object } }>();
     expect([name, answer.status, json.code]).toEqual([name, status, code]);
@@ -65,6 +106,6 @@ it("publisher_cannot_supply_entry_digest_in_submission", async () => {
     }
   }
   const { results } = await env.DB.prepare("SELECT manifest_json FROM submission_revisions").all<{ manifest_json: string }>();
-  expect(results).toHaveLength(1);
-  expect(results[0]?.manifest_json).not.toContain("entry_digest");
+  expect(results).toHaveLength(contractEntries.inputs.filter(({ status }) => status === 201).length);
+  for (const { manifest_json } of results) expect(manifest_json).not.toContain("entry_digest");
 });

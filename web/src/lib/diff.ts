@@ -20,7 +20,7 @@ export interface DiffRow {
 /** The order of the fields on the page. Others follow. */
 const ORDER = [
   "icon", "container.image", "container.env", "container.volumes", "container.port", "container.health_path",
-  "container.platforms", "version", "name", "id", "label", "tagline", "description", "category", "author",
+  "container.platforms", "version", "name", "id", "label", "tagline", "description", "category", "tags", "author",
   "license", "repo_url", "docs_url", "min_scope_version", "min_voidable_ui", "commands",
 ];
 const CRITICAL = ["icon", "container.image", "container.env", "container.volumes"];

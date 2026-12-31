@@ -117,7 +117,7 @@ describe("POST /api/v1/submissions", () => {
       id: expect.stringMatching(/^sub_[0-9a-f-]{36}$/) as string,
       status: "pending",
       revision: 1,
-      app: { ...manifest(), icon_url: `${ORIGIN}/icons/${SHA}.png` },
+      app: { ...manifest(), tags: [], icon_url: `${ORIGIN}/icons/${SHA}.png` },
       note: "First\nversion",
       icon_sha256: SHA,
       submitter_github_id: "1",

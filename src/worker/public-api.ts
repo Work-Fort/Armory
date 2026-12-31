@@ -20,7 +20,7 @@ const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
 const ICON_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 4;
+const CATALOG_FORMAT = 5;
 
 const QUERY_MAX = 100;
 
@@ -245,7 +245,7 @@ async function searchApps(
   if (words.length > 0) {
     from = "apps_fts JOIN apps ON apps.id = apps_fts.id WHERE apps_fts MATCH ? AND apps.status = 'published'";
     // A match in the name or label counts most. The weights follow the column order.
-    order = "bm25(apps_fts, 8, 10, 4, 1, 2), apps.id";
+    order = "bm25(apps_fts, 8, 10, 4, 1, 2, 2), apps.id";
     // Quoted, so no word is read as an FTS5 operator. Each one matches as a prefix.
     values.push(words.map((word) => `"${word}"*`).join(" "));
   }

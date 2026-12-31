@@ -15,6 +15,18 @@ it("keeps every field of a manifest through the editor", () => {
   expect(draftProblems(draftFrom(exampleManifest()), rules).size).toBe(0);
 });
 
+it("keeps tags as one text with commas, and sends them as a list", () => {
+  const draft = draftFrom({ ...exampleManifest(), tags: ["chat", "self-hosted"] });
+  expect(draft.text.tags).toBe("chat, self-hosted");
+  expect(manifestOf(draft)).toEqual({ ...exampleManifest(), tags: ["chat", "self-hosted"] });
+  draft.text.tags = " chat,agents ,, ";
+  expect(manifestOf(draft).tags).toEqual(["chat", "agents"]);
+  draft.text.tags = "chat, Two words";
+  expect([...draftProblems(draft, rules).keys()]).toEqual(["tags[1]"]);
+  draft.text.tags = " , ";
+  expect(manifestOf(draft)).toEqual(exampleManifest());
+});
+
 it("finds what the server would refuse", () => {
   const draft = draftFrom(exampleManifest());
   draft.text["container.image"] = "ghcr.io/example-org/example-app:latest";

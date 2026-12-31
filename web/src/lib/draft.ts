@@ -9,7 +9,7 @@ import { imageOwner } from "../../../src/worker/review";
 export type Item = Record<string, string | boolean | undefined>;
 
 export interface Draft {
-  /** The text fields by their path, such as "author.name". */
+  /** The text fields by their path, such as "author.name". The tags are one text, with commas between them. */
   text: Record<string, string>;
   platforms: string[];
   commands: Item[];
@@ -63,6 +63,8 @@ export function draftFrom(json: unknown): Draft {
   for (const key of APP_TEXT) read(key, app[key]);
   for (const key of MANIFEST_KEYS.author) read(`author.${key}`, author[key]);
   for (const key of ["image", "port", "health_path"]) read(`container.${key}`, container[key]);
+  const tags = listOf(app.tags).filter((item) => typeof item === "string");
+  if (tags.length > 0) text.tags = tags.join(", ");
   return {
     text,
     platforms: listOf(container.platforms).filter((item) => typeof item === "string"),
@@ -87,10 +89,12 @@ export function manifestOf({ text, platforms, commands, volumes, env }: Draft): 
           Object.entries(item).filter(([key, value]) => value !== undefined && (value !== "" || keep.includes(key))),
         ) as Record<string, string | boolean>,
     );
+  const tags = (text.tags ?? "").split(",").map((tag) => tag.trim()).filter((tag) => tag !== "");
   const port = text["container.port"]?.trim() ?? "";
   return {
     ...(text.name?.trim() ? { id: text.name.trim() } : {}),
     ...Object.assign({}, ...APP_TEXT.map(set)) as Record<string, string>,
+    ...(tags.length > 0 ? { tags } : {}),
     author: { ...set("author.name"), ...set("author.url") },
     ...(commands.length > 0 ? { commands: items(commands) } : {}),
     container: {

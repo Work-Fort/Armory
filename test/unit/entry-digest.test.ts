@@ -35,6 +35,19 @@ describe("entry_digest_matches_jcs_golden_fixtures", () => {
     expect(new Set([standard, ...mutations].map((entry) => entry.entry_digest)).size).toBe(1 + mutations.length);
   });
 
+  it("entry_digest_unchanged_for_apps_without_tags_and_changes_when_tags_change", async () => {
+    const digestOf = (tags?: string[]) =>
+      entryDigest(fromJson(CatalogAppSchema, { ...manifestOf(standard.app), ...(tags && { tags }) }));
+    // The golden digest is from before there were tags.
+    const untagged = manifestOf(standard.app);
+    delete untagged.tags;
+    expect(await entryDigest(fromJson(CatalogAppSchema, untagged))).toBe(standard.entry_digest);
+    expect(await digestOf([])).toBe(standard.entry_digest);
+    const tagged = await Promise.all([["chat", "matrix"], ["matrix", "chat"], ["chat", "agents"], ["chat"]].map(digestOf));
+    expect(new Set([standard.entry_digest, ...tagged]).size).toBe(5);
+    expect(await digestOf(["chat", "matrix"])).toBe(tagged[0]);
+  });
+
   it("have samples of every public answer", () => {
     expect(toJson(CatalogSchema, fromJson(CatalogSchema, samples.catalog), WRITE_OPTIONS)).toEqual(samples.catalog);
     expect(toJson(ListAppsResponseSchema, fromJson(ListAppsResponseSchema, samples.list_apps_response), WRITE_OPTIONS))

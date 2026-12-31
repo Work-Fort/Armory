@@ -37,7 +37,7 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 | Path | Returns |
 |---|---|
 | `GET /catalog.json` | The whole catalog, in the frozen v1 format that Scope reads |
-| `GET /api/v1/apps?q=&category=&page=&limit=` | Search. `q` has at most 100 characters, `limit` is 1 to 50 (default 24) |
+| `GET /api/v1/apps?q=&category=&page=&limit=` | Search, also by tag. `q` has at most 100 characters, `limit` is 1 to 50 (default 24) |
 | `GET /api/v1/apps/{id}` | One app |
 | `GET /api/v1/categories` | Categories with their number of apps |
 | `GET /icons/{sha256}.{png,webp}` | The icon of a published app. Any other icon is a 404, except for its uploaders and admins |
@@ -45,7 +45,7 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 - **Errors** are a `workfort.common.v1.Problem` (RFC 9457, `application/problem+json`). Build them with `errorResponse`, or `manifestProblem` for a refused manifest, in `src/worker/responses.ts`.
 - **Caching:** responses are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
 - **Catalog changes** must raise `catalog_meta.version` and set `updated_at` in the same D1 `batch()`. The `ETag` of `/catalog.json` comes from that version, so without it Scope keeps the old catalog.
-- **`entry_digest`** (`src/worker/entry-digest.ts`) names the published manifest of a catalog entry: the SHA-256 of its RFC 8785 form, without `icon_url`, `verification` and `entry_digest`. It is no image digest. Clients compute it again, so its rule in `workfort/armory/v1/catalog.proto` must not change. `test/fixtures/armory_catalog_entry_v1.json` has golden entries for clients in any language.
+- **`entry_digest`** (`src/worker/entry-digest.ts`) names the published manifest of a catalog entry: the SHA-256 of its RFC 8785 form, without `icon_url`, `verification`, `entry_digest` and `release_artifacts`, and without `tags` if there are none. It is no image digest. Clients compute it again, so its rule in `workfort/armory/v1/catalog.proto` must not change. `test/fixtures/armory_catalog_entry_v1.json` has golden entries for clients in any language.
 - **App manifests** go through `validateManifest` in `src/worker/manifest.ts` before they are stored. It refuses unknown keys, so a new Proto field needs a check there first.
 
 ## Sign-in and publisher API

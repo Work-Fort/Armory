@@ -181,12 +181,14 @@ export class SubmitPage extends View<State> {
     /** The problem of a field, once there is something in it or the publisher tried to submit. */
     const problemOf = (path: string, value: unknown) =>
       checked || refused.has(path) || (value !== undefined && value !== "") ? (all.get(path) ?? nothing) : nothing;
+    // The tags are one field, but each of them can have a problem.
+    const tagsPath = [...all.keys()].find((path) => /^tags(?:\[|$)/.test(path)) ?? "tags";
     const text = (
       path: string,
       label: string,
-      { helper = "", required = false, type = "text", placeholder = "" } = {},
+      { helper = "", required = false, type = "text", placeholder = "", problemPath = path } = {},
     ) => html`
-      <void-field label=${label} ?required=${required} error=${problemOf(path, draft.text[path])}>
+      <void-field label=${label} ?required=${required} error=${problemOf(problemPath, draft.text[path])}>
         <void-input
           type=${type} data-field=${path} placeholder=${placeholder || nothing} autocomplete="off" autocapitalize="none"
           .value=${draft.text[path] ?? ""}
@@ -262,6 +264,9 @@ export class SubmitPage extends View<State> {
             ${text("category", "Category", { required: true, helper: "Such as productivity" })}
             ${text("license", "License", { required: true, helper: "Such as Apache-2.0" })}
           </div>
+          ${text("tags", "Tags", {
+            helper: "Optional lowercase words separated by commas, such as chat, agents", problemPath: tagsPath,
+          })}
           <div class="pair">
             ${text("author.name", "Author", { required: true })}
             ${text("author.url", "Author's website", { type: "url", placeholder: "https://" })}

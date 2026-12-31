@@ -10,7 +10,7 @@ const container = exampleManifest().container;
 
 it("shows a change of every field that the API doesn't warn about", () => {
   const change = {
-    label: "New", version: "9.0.0", tagline: "New", description: "New", category: "new", license: "MIT",
+    label: "New", version: "9.0.0", tagline: "New", description: "New", category: "new", tags: ["new"], license: "MIT",
     repo_url: "https://new.example", docs_url: "https://new.example", min_scope_version: "9.0.0",
     min_voidable_ui: "9.0.0", author: { name: "New", url: "https://new.example" },
     commands: [{ name: "example", description: "New", usage: "<new>" }],
@@ -20,7 +20,7 @@ it("shows a change of every field that the API doesn't warn about", () => {
     "author.name", "author.url", "category", "commands (names)", "commands.example-list.description",
     "commands.example.description", "commands.example.usage", "container.health_path", "container.platforms",
     "container.port", "description", "docs_url", "label", "license", "min_scope_version", "min_voidable_ui",
-    "repo_url", "tagline", "version",
+    "repo_url", "tagline", "tags", "version",
   ]);
 });
 

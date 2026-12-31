@@ -302,8 +302,8 @@ describe("submissions", () => {
     expect(await (await open("/api/v1/apps/example-app")).json()).toHaveProperty("app.app.verification.platforms");
     const { review } = await (await send("/api/v1/admin/submissions/sub_1", { token: admin }))
       .json<{ review: { submission: { app: object }; published_app: object } }>();
-    expect(review.submission.app).toEqual(exampleManifest());
-    expect(review.published_app).toEqual(exampleManifest());
+    expect(review.submission.app).toEqual({ ...exampleManifest(), tags: [] });
+    expect(review.published_app).toEqual({ ...exampleManifest(), tags: [] });
   });
 });
 
@@ -416,7 +416,7 @@ describe("the catalog", () => {
     const token = await signIn(ADMIN);
     const records = new Map(catalog.steps.flatMap(({ record }) => (record?.id === undefined ? [] : [[record.id, record] as const])));
     let etag = (await open("/catalog.json")).headers.get("ETag");
-    expect(etag).toBe('"4-7"');
+    expect(etag).toBe('"5-7"');
     for (const step of catalog.steps) {
       const before = await meta();
       // An admin acts a minute after the last record.

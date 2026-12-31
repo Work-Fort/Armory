@@ -199,7 +199,7 @@ describe("the review queue", () => {
     next.container.volumes.pop();
     const update = await submit(owner, next, { icon_sha256: SHA });
     const review = await reviewOf(update.id);
-    expect(review.published_app).toEqual(manifest());
+    expect(review.published_app).toEqual({ ...manifest(), tags: [] });
     expect(review.warnings.map(({ code }) => code)).toEqual([
       "registry_owner_mismatch", "image_changed", "env_changed", "volumes_changed", "icon_changed",
       "verification_missing", "verification_missing",

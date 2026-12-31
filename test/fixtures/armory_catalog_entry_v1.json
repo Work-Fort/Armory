@@ -85,6 +85,7 @@
           }
         ]
       },
+      "tags": [],
       "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
       "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
     },
@@ -176,6 +177,7 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
       },
@@ -266,6 +268,7 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "verification": {
           "platforms": [
@@ -388,6 +391,7 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "verification": {
           "platforms": [
@@ -514,6 +518,7 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "entry_digest": "sha256:8a46f5414d3ec5a472b6e2c75ff3be8ab1cd193cc7db525863211edae869de76"
       },
@@ -612,6 +617,7 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "entry_digest": "sha256:13d79bc3d017334f27de08aa745908823aaeb0d841590513a50a06aadae1843c"
       },
@@ -710,11 +716,200 @@
             }
           ]
         },
+        "tags": [],
         "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
         "entry_digest": "sha256:edeb812fd3245684faa5d7c8b14be40f3e48630eb027cca049934be9788db542"
       },
       "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false},{\"description\":\"Host directory with the media files\",\"kind\":\"bind\",\"mount_path\":\"/media\",\"name\":\"media\",\"read_only\":true,\"required\":true}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"version\":\"1.2.0\"}",
       "entry_digest": "sha256:edeb812fd3245684faa5d7c8b14be40f3e48630eb027cca049934be9788db542"
+    },
+    {
+      "id": "tags_added",
+      "title": "The publisher added tags",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "tags": [
+          "chat",
+          "self-hosted"
+        ],
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:13463f2785c40727373262e491e646842a6d7c587074c4184a8505a8d9443113"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"tags\":[\"chat\",\"self-hosted\"],\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:13463f2785c40727373262e491e646842a6d7c587074c4184a8505a8d9443113"
+    },
+    {
+      "id": "tags_reordered",
+      "title": "The publisher changed the order of the tags",
+      "app": {
+        "id": "example-app",
+        "name": "example-app",
+        "label": "Example App",
+        "version": "1.2.0",
+        "tagline": "Notes and files for your team",
+        "description": "Signs in with the Fort's OIDC provider.\n\nKeeps its state in a data volume. ✓",
+        "category": "productivity",
+        "author": {
+          "name": "Example Org",
+          "url": "https://example.org"
+        },
+        "license": "Apache-2.0",
+        "repo_url": "https://github.com/example-org/example-app",
+        "docs_url": "https://example.org/docs",
+        "min_voidable_ui": "0.37.0",
+        "min_scope_version": "0.37.0",
+        "commands": [
+          {
+            "name": "example",
+            "description": "Create an example",
+            "usage": "<title>"
+          },
+          {
+            "name": "example-list",
+            "description": "List your examples"
+          }
+        ],
+        "container": {
+          "image": "ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "port": 8080,
+          "health_path": "/ui/health",
+          "volumes": [
+            {
+              "name": "data",
+              "mount_path": "/data",
+              "kind": "data",
+              "read_only": false,
+              "description": "Application state"
+            },
+            {
+              "name": "library",
+              "mount_path": "/library",
+              "kind": "bind",
+              "read_only": true,
+              "required": false,
+              "description": "Optional host directory"
+            }
+          ],
+          "env": [
+            {
+              "name": "OIDC_ISSUER",
+              "required": true,
+              "default": "${WORKFORT_OIDC_ISSUER}",
+              "description": "Fort OIDC issuer URL"
+            },
+            {
+              "name": "OIDC_AUDIENCE",
+              "required": true,
+              "default": "${WORKFORT_OIDC_AUDIENCE}",
+              "description": "Fort OIDC audience"
+            },
+            {
+              "name": "OIDC_JWKS_URL",
+              "required": true,
+              "default": "${WORKFORT_OIDC_JWKS_URL}",
+              "description": "Fort OIDC key set URL"
+            },
+            {
+              "name": "SIGNING_KEY",
+              "required": true,
+              "secret": true,
+              "generate": "random32",
+              "description": "HMAC key for signed links"
+            }
+          ]
+        },
+        "tags": [
+          "self-hosted",
+          "chat"
+        ],
+        "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
+        "entry_digest": "sha256:d6cb252cb955ec2d3c03b242ff86d0a3b442e7c1b04d1aecbd65788af8afe64c"
+      },
+      "canonical": "{\"author\":{\"name\":\"Example Org\",\"url\":\"https://example.org\"},\"category\":\"productivity\",\"commands\":[{\"description\":\"Create an example\",\"name\":\"example\",\"usage\":\"<title>\"},{\"description\":\"List your examples\",\"name\":\"example-list\"}],\"container\":{\"env\":[{\"default\":\"${WORKFORT_OIDC_ISSUER}\",\"description\":\"Fort OIDC issuer URL\",\"name\":\"OIDC_ISSUER\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_AUDIENCE}\",\"description\":\"Fort OIDC audience\",\"name\":\"OIDC_AUDIENCE\",\"required\":true},{\"default\":\"${WORKFORT_OIDC_JWKS_URL}\",\"description\":\"Fort OIDC key set URL\",\"name\":\"OIDC_JWKS_URL\",\"required\":true},{\"description\":\"HMAC key for signed links\",\"generate\":\"random32\",\"name\":\"SIGNING_KEY\",\"required\":true,\"secret\":true}],\"health_path\":\"/ui/health\",\"image\":\"ghcr.io/example-org/example-app:1.2.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"platforms\":[\"linux/amd64\",\"linux/arm64\"],\"port\":8080,\"volumes\":[{\"description\":\"Application state\",\"kind\":\"data\",\"mount_path\":\"/data\",\"name\":\"data\",\"read_only\":false},{\"description\":\"Optional host directory\",\"kind\":\"bind\",\"mount_path\":\"/library\",\"name\":\"library\",\"read_only\":true,\"required\":false}]},\"description\":\"Signs in with the Fort's OIDC provider.\\n\\nKeeps its state in a data volume. ✓\",\"docs_url\":\"https://example.org/docs\",\"id\":\"example-app\",\"label\":\"Example App\",\"license\":\"Apache-2.0\",\"min_scope_version\":\"0.37.0\",\"min_voidable_ui\":\"0.37.0\",\"name\":\"example-app\",\"repo_url\":\"https://github.com/example-org/example-app\",\"tagline\":\"Notes and files for your team\",\"tags\":[\"self-hosted\",\"chat\"],\"version\":\"1.2.0\"}",
+      "entry_digest": "sha256:d6cb252cb955ec2d3c03b242ff86d0a3b442e7c1b04d1aecbd65788af8afe64c"
     }
   ],
   "endpoint_samples": {
@@ -803,6 +998,7 @@
               }
             ]
           },
+          "tags": [],
           "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
           "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
         }
@@ -892,6 +1088,7 @@
                 }
               ]
             },
+            "tags": [],
             "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
             "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
           },
@@ -987,6 +1184,7 @@
               }
             ]
           },
+          "tags": [],
           "icon_url": "https://armory.example/icons/89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567.png",
           "entry_digest": "sha256:ec156188305a46b943e74b6ce468a8ec2c552192b468e17e416f01b43c6c8caf"
         },

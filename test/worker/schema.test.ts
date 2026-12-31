@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
+import { applyD1Migrations, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 const NOW = "2026-12-26T12:00:00Z";
 
-function insertApp(id: string, { status = "published", label = "Slate" } = {}) {
+function insertApp(id: string, { status = "published", label = "Slate", manifest = "{}" } = {}) {
   return env.DB.prepare(
     `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label,
        tagline, description, status, published_revision_id, created_at, updated_at)
-     VALUES (?, 1, 'octocat', '{}', 'productivity', ?, 'Shared whiteboard', 'Draw together', ?,
+     VALUES (?, 1, 'octocat', ?, 'productivity', ?, 'Shared whiteboard', 'Draw together', ?,
        'rev_1', ?, ?)`,
   )
-    .bind(id, label, status, NOW, NOW)
+    .bind(id, manifest, label, status, NOW, NOW)
     .run();
 }
 
@@ -49,6 +50,31 @@ describe("apps_fts", () => {
 
     await env.DB.exec("DELETE FROM apps WHERE id = 'slate-board'");
     expect(await search("whiteboard")).toEqual(["other"]);
+  });
+});
+
+describe("the tags in apps_fts", () => {
+  const manifest = (...tags: string[]) => JSON.stringify({ tags });
+
+  it("are found, and follow the manifest", async () => {
+    await insertApp("tagged", { manifest: manifest("chat", "self-hosted") });
+    await insertApp("plain");
+    for (const query of ["tags:chat", "hosted", '"self hosted"']) expect(await search(query), query).toEqual(["tagged"]);
+    await env.DB.prepare("UPDATE apps SET manifest_json = ? WHERE id = 'tagged'").bind(manifest("matrix")).run();
+    expect(await search("chat")).toEqual([]);
+    expect(await search("matrix")).toEqual(["tagged"]);
+  });
+
+  it("come with the migration, which keeps the published apps searchable", async () => {
+    await reset();
+    const first = env.TEST_MIGRATIONS.findIndex(({ name }) => name.startsWith("0009"));
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, first));
+    await insertApp("old");
+    await insertApp("hidden", { status: "delisted" });
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    expect(await search("whiteboard")).toEqual(["old"]);
+    await env.DB.exec("UPDATE apps SET status = 'delisted'");
+    expect(await search("whiteboard")).toEqual([]);
   });
 });
 

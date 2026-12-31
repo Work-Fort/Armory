@@ -8,11 +8,11 @@ import {
   type CategorySummary,
   type ListAppsResponse,
 } from "@workfort/proto";
-import { call, callWithJson, query } from "../lib/api";
+import { call, query } from "../lib/api";
 import { categoryIcon } from "../lib/category-icon";
 import { tagRow } from "../lib/overflow";
 import { navigate, router } from "../lib/router";
-import { orderTags, tagsById } from "../lib/tags";
+import { orderTags } from "../lib/tags";
 import { appIcon, empty, failure, loading, pager, valueOf, View } from "../lib/view";
 
 export const PAGE_SIZE = 24;
@@ -22,15 +22,13 @@ const SEARCH_DELAY_MS = 250;
 interface State {
   categories: CategorySummary[];
   list?: ListAppsResponse | undefined;
-  /** The tags of the listed apps, by the app's ID. */
-  tags: ReadonlyMap<string, readonly string[]>;
   error?: string | undefined;
   busy: boolean;
 }
 
 /** The browse page. Its search, category and page are in the URL, and the server does the filtering. */
 export class CatalogPage extends View<State> {
-  protected state: State = { categories: [], tags: new Map(), busy: true };
+  protected state: State = { categories: [], busy: true };
   private request: AbortController | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly reload = () => void this.load();
@@ -81,8 +79,8 @@ export class CatalogPage extends View<State> {
     try {
       const { q, category, page } = this.filter;
       const path = `/api/v1/apps${query({ q: q.trim(), category, page, limit: PAGE_SIZE })}`;
-      const { message: list, json } = await callWithJson(ListAppsResponseSchema, path, { signal: request.signal });
-      if (!request.signal.aborted) this.set({ list, tags: tagsById(json), busy: false });
+      const list = await call(ListAppsResponseSchema, path, { signal: request.signal });
+      if (!request.signal.aborted) this.set({ list, busy: false });
     } catch (error) {
       if (!request.signal.aborted) {
         this.set({ list: undefined, busy: false, error: error instanceof Error ? error.message : String(error) });
@@ -170,7 +168,7 @@ export class CatalogPage extends View<State> {
     }
     const tags = orderTags(list.items.map(({ app }) => ({
       category: app?.category ?? "",
-      tags: this.state.tags.get(app?.id ?? "") ?? [],
+      tags: app?.tags ?? [],
     })));
     // Without a filter, the count is next to "All apps" already.
     const count = q.trim() || category
