@@ -148,7 +148,7 @@ Results are read with a session, never with an ingest token:
 - **Sizes** are numbers or decimal strings. `total_size_bytes` counts each digest once and is at most 1 GiB for each platform.
 - **A binding never changes.** The same request again gets the same answer with a 200 instead of a 201, and other artifacts for the revision a 409 `conflicting_release`.
 - **Delisting** deletes the manifests of all the app's releases from the bucket, except those that another published app has. Blobs stay. A manifest that a pending submission has is deleted only when that submission is closed. The hourly cron trigger does that, and tries again what failed.
-- **Garbage collection**: the cron trigger also deletes the objects that only expired releases have. A release expires 30 days after it was superseded or delisted. An object that any other release has stays, such as a shared layer. Each run deletes at most 500 objects, and their rows in `release_artifact_objects`.
+- **Garbage collection**: the cron trigger also deletes the objects that only expired releases have. A release expires 30 days after it was superseded or delisted. The release of a submission that was rejected or withdrawn, or of a revision that a newer one replaced, counts as superseded from then on. An object that any other release has stays, such as a shared layer. Each run deletes at most 500 objects, and their rows in `release_artifact_objects`.
 
 `scripts/mirror-release-artifacts.ts` stores an image and registers it. It needs disk space for the whole image, so run it in a short-lived job, never on a host that is always on:
 

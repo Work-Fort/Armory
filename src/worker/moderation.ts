@@ -5,7 +5,7 @@ import { GetAdminSubmissionResponseSchema, ListAdminSubmissionsResponseSchema } 
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
 import { Fields } from "./body";
-import { deleteDelistedManifests } from "./release-artifacts";
+import { deleteDelistedManifests, supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
 import { bootstrapAdmins, type User } from "./session";
@@ -179,6 +179,9 @@ export async function approveSubmission(
            review_note = 'Another submission for this app was approved.', updated_at = ?
          WHERE app_id = (SELECT app_id FROM submissions WHERE id = ?) AND status = 'pending' AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, auditId),
+      supersedeUnpublished(
+        env, now, `s.app_id = (SELECT app_id FROM submissions WHERE id = ?) AND ${AUDITED}`, [id, auditId],
+      ),
       // Before the change of the app, because it reads the old revision.
       env.DB.prepare(
         `UPDATE release_artifacts SET status = 'superseded', superseded_at = ?
@@ -240,6 +243,7 @@ export async function rejectSubmission(
         `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
            review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
       ).bind(admin.id, now, reason, now, id, auditId),
+      supersedeUnpublished(env, now, `s.id = ? AND ${AUDITED}`, [id, auditId]),
     ],
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
   );
@@ -342,6 +346,7 @@ export async function transferApp(
          WHERE app_id = ? AND status = 'pending'
            AND submitter_github_id = (SELECT owner_github_id FROM apps WHERE id = ?) AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, id, auditId),
+      supersedeUnpublished(env, now, `s.app_id = ? AND ${AUDITED}`, [id, auditId]),
       env.DB.prepare(
         `UPDATE apps SET owner_github_id = ?, owner_github_login = ? WHERE id = ? AND ${AUDITED}`,
       ).bind(owner.id, owner.login, id, auditId),
