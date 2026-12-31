@@ -10,7 +10,7 @@ import { ApiError, call } from "../lib/api";
 import { diffApps, type DiffRow } from "../lib/diff";
 import "../lib/verification-dialog";
 import {
-  appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState, valueOf, View,
+  backLink, appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState, valueOf, View,
 } from "../lib/view";
 
 interface State {
@@ -41,7 +41,7 @@ export class ReviewPage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Review – Armory moderation";
+    document.title = "Review | Armory moderation";
     void this.load();
   }
 
@@ -131,7 +131,7 @@ export class ReviewPage extends View<State> {
     return html`
       <void-stack gap="group">
         <void-stack gap="inside">
-          <a class="back" href="/admin">All submissions</a>
+          ${backLink("/admin", "All submissions")}
           <div class="review-head">
             ${appIcon(app?.iconUrl, "lg")}
             <div>

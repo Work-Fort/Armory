@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, nothing, type LitElement } from "lit";
 import { GetAppResponseSchema, type AppDetail, type CatalogApp } from "@workfort/proto";
-import { ApiError, call } from "../lib/api";
+import { ApiError, callWithJson } from "../lib/api";
 import {
   composeFile, envFile, fillPlaceholders, hasPlaceholder, initialInputs, inputProblems, isSecret, random32, usedPlaceholders,
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
+import { tagBadge } from "../lib/overflow";
+import { orderTags, tagsOf } from "../lib/tags";
 import {
-  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, outsideLink, valueOf, View,
+  appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeBadge, outsideLink, valueOf, View,
 } from "../lib/view";
 
 const OIDC_LABELS: Record<keyof OidcValues, string> = {
@@ -16,11 +18,19 @@ const OIDC_LABELS: Record<keyof OidcValues, string> = {
   WORKFORT_OIDC_JWKS_URL: "JWKS URL",
 };
 
-export class DetailPage extends View<{ detail?: AppDetail; error?: string | undefined; missing?: boolean }> {
+interface DetailState {
+  detail?: AppDetail;
+  /** The category of the app, and then its other tags. */
+  tags: readonly string[];
+  error?: string | undefined;
+  missing?: boolean;
+}
+
+export class DetailPage extends View<DetailState> {
   static override properties = { app: {} };
   /** The ID of the app. */
   declare app: string;
-  protected state: { detail?: AppDetail; error?: string | undefined; missing?: boolean } = {};
+  protected state: DetailState = { tags: [] };
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -32,10 +42,12 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
     return this.attempt(
       async () => {
         const path = `/api/v1/apps/${encodeURIComponent(this.app)}`;
-        const { app: detail } = await call(GetAppResponseSchema, path, { signal: this.signal });
+        const { message: { app: detail }, json } = await callWithJson(GetAppResponseSchema, path, { signal: this.signal });
         if (!detail?.app) throw new Error("The answer has no app.");
-        document.title = `${detail.app.label} – WorkFort Armory`;
-        this.set({ detail });
+        document.title = `${detail.app.label} | WorkFort Armory`;
+        const { app: item } = json as { app?: { app?: unknown } };
+        const [tags = []] = orderTags([{ category: detail.app.category, tags: tagsOf(item?.app) }]);
+        this.set({ detail, tags });
       },
       (message, error) => {
         this.set(error instanceof ApiError && error.status === 404 ? { missing: true } : { error: message });
@@ -44,7 +56,7 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
   };
 
   protected override render() {
-    const { detail, error, missing } = this.state;
+    const { detail, tags, error, missing } = this.state;
     const app = detail?.app;
     if (missing) {
       return html`<void-page>${empty("App not found", "It may have been removed from the catalog.",
@@ -55,7 +67,7 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
     return html`
       <void-page width="full">
         <void-page-head>
-          <a class="back" href="/">All apps</a>
+          ${backLink("/", "All apps")}
           <div class="detail-title">
             ${appIcon(app.iconUrl, "lg")}
             <div>
@@ -73,7 +85,7 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
             ${app.commands.length > 0 ? commands(app) : nothing}
             <armory-install .app=${app}></armory-install>
           </div>
-          <aside>${facts(app, detail)}</aside>
+          <aside>${facts(app, detail, tags)}</aside>
         </div>
       </void-page>`;
   }
@@ -82,17 +94,12 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
 const commands = (app: CatalogApp) => html`
   <void-section>
     <void-section-head><h2>Slash commands</h2></void-section-head>
-    <void-rows>
-      ${app.commands.map(
-        ({ name, usage, description }) => html`
-          <void-row>
-            <void-row-text>
-              <span><void-badge variant="outline" class="mono">/${name}${usage ? ` ${usage}` : ""}</void-badge></span>
-              <span class="muted">${description}</span>
-            </void-row-text>
-          </void-row>`,
-      )}
-    </void-rows>
+    <void-description-list class="commands" justify="start">
+      <dl>
+        ${app.commands.map(({ name, usage, description }) => html`
+          <div><dt>/${name}${usage ? ` ${usage}` : ""}</dt><dd>${description}</dd></div>`)}
+      </dl>
+    </void-description-list>
   </void-section>`;
 
 /** One result for each platform. There is none for the whole app, because one platform says nothing about another. */
@@ -105,35 +112,41 @@ function scopeChecks({ verification }: CatalogApp) {
     </div>`)}</div>`;
 }
 
-function facts(app: CatalogApp, detail: AppDetail) {
+function facts(app: CatalogApp, detail: AppDetail, tags: readonly string[]) {
   const { author, container } = app;
   const fact = (name: string, value: unknown) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
+  /** For a value that is too long to be beside its label. */
+  const longFact = (name: string, value: unknown) => html`<div class="long-fact"><dt>${name}</dt><dd>${value}</dd></div>`;
   return html`
-    <void-description-list layout="grid" columns="1">
-      <dl>
-        ${fact("Version", app.version)}
-        ${fact("Category", html`<void-badge size="sm" variant="outline">${app.category}</void-badge>`)}
-        ${fact("Author", author?.url ? outsideLink(author.url, author.name) : author?.name)}
-        ${fact("Published by", `${detail.ownerLogin} on GitHub`)}
-        ${fact("License", app.license)}
-        ${app.repoUrl || app.docsUrl
-          ? fact("Links", html`<span class="links">
-              ${app.repoUrl ? outsideLink(app.repoUrl, "Repository") : nothing}
-              ${app.docsUrl ? outsideLink(app.docsUrl, "Documentation") : nothing}
-            </span>`)
-          : nothing}
-        ${fact("Platforms", container?.platforms.join(", "))}
-        ${fact("Scope checks", scopeChecks(app))}
-        ${app.minScopeVersion || app.minVoidableUi
-          ? fact("Needs", html`<span class="pills">
-              ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">Scope ${app.minScopeVersion} or later</void-badge>` : nothing}
-              ${app.minVoidableUi ? html`<void-badge size="sm" variant="outline">Voidable UI ${app.minVoidableUi} or later</void-badge>` : nothing}
-            </span>`)
-          : nothing}
-        ${fact("Image", html`<code class="image">${container?.image}</code>`)}
-        ${fact("Updated", date(detail.updatedAt))}
-      </dl>
-    </void-description-list>`;
+    <void-panel>
+      <void-panel-body>
+        <void-description-list class="facts">
+          <dl>
+            ${fact("Version", app.version)}
+            ${author ? fact("Made by", author.url ? outsideLink(author.url, author.name) : author.name) : nothing}
+            ${fact("License", app.license)}
+            ${app.repoUrl || app.docsUrl
+              ? fact("Links", html`<span class="links">
+                  ${app.repoUrl ? outsideLink(app.repoUrl, "Code") : nothing}
+                  ${app.docsUrl ? outsideLink(app.docsUrl, "Documentation") : nothing}
+                </span>`)
+              : nothing}
+            ${fact("Tags", html`<span class="pills tags">${tags.map(tagBadge)}</span>`)}
+            ${fact("Published by", `${detail.ownerLogin} on GitHub`)}
+            ${fact("Platforms", container?.platforms.join(", "))}
+            ${longFact("Scope checks", scopeChecks(app))}
+            ${app.minScopeVersion || app.minVoidableUi
+              ? fact("Needs", html`<span class="pills">
+                  ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">Scope ${app.minScopeVersion} or later</void-badge>` : nothing}
+                  ${app.minVoidableUi ? html`<void-badge size="sm" variant="outline">Voidable UI ${app.minVoidableUi} or later</void-badge>` : nothing}
+                </span>`)
+              : nothing}
+            ${longFact("Image", html`<code class="image">${container?.image}</code>`)}
+            ${fact("Updated", date(detail.updatedAt))}
+          </dl>
+        </void-description-list>
+      </void-panel-body>
+    </void-panel>`;
 }
 
 interface InstallState {

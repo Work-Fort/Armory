@@ -179,6 +179,71 @@ it("pages_use_full_width_layout", async () => {
   }
 });
 
+const detailOf = async (change = {}) => {
+  serve(() => [200, { app: listed(change) }]);
+  const page = show("armory-detail", { app: "example-app" });
+  await find(page, "aside dl");
+  return page;
+};
+const textsOf = (root: Element | null | undefined, selector: string) =>
+  [...(root?.querySelectorAll(selector) ?? [])].map((element) => element.textContent.replace(/\s+/g, " ").trim());
+
+it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
+  const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"] });
+  const box = page.querySelector("aside > void-panel");
+  expect(textsOf(box, "dt")).toEqual([
+    "Version", "Made by", "License", "Links", "Tags",
+    "Published by", "Platforms", "Scope checks", "Needs", "Image", "Updated",
+  ]);
+  const values = [...(box?.querySelectorAll("dd") ?? [])];
+  expect(values.slice(0, 3).map((value) => value.textContent)).toEqual(["0.1.0", "Example Org", "Apache-2.0"]);
+  expect([...(values[3]?.querySelectorAll("a") ?? [])].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["Code", "https://github.com/example-org/example-app"], ["Documentation", "https://example.org/docs"],
+  ]);
+  expect(textsOf(values[4], "void-badge[color=success]")).toEqual(["productivity", "notes", "agents"]);
+  document.body.replaceChildren();
+
+  // Without the optional facts and tags.
+  const plain = await detailOf({ min_scope_version: undefined, min_voidable_ui: undefined });
+  expect(textsOf(plain, "aside dt")).toEqual([
+    "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "Scope checks", "Image", "Updated",
+  ]);
+  expect(textsOf(plain, "aside .tags void-badge")).toEqual(["productivity"]);
+});
+
+it("detail_page_title_uses_pipe_separator", async () => {
+  await detailOf({ label: "Uplink" });
+  expect(document.title).toBe("Uplink | WorkFort Armory");
+});
+
+it("other_page_titles_use_pipe_separator", () => {
+  signIn(true);
+  serve(() => [200, { items: [], total: 0, page: 1, limit: 24 }]);
+  const titles = {
+    "armory-submit": "Submit an app | WorkFort Armory",
+    "armory-mine": "My submissions | WorkFort Armory",
+    "armory-queue": "Submissions | Armory moderation",
+    "armory-published": "Published apps | Armory moderation",
+    "armory-admins": "Admins | Armory moderation",
+    "armory-blocked": "Blocked publishers | Armory moderation",
+    "armory-regressions": "Regressions | Armory moderation",
+    "armory-audit": "Audit log | Armory moderation",
+    "armory-review": "Review | Armory moderation",
+  };
+  for (const [tag, title] of Object.entries(titles)) {
+    show(tag, tag === "armory-review" ? { submission: "sub_1" } : {});
+    expect(document.title, tag).toBe(title);
+  }
+});
+
+it("detail_page_omits_commands_section_when_empty", async () => {
+  expect(textsOf(await detailOf(), "h2")).toContain("Slash commands");
+  document.body.replaceChildren();
+  const page = await detailOf({ commands: [] });
+  expect(textsOf(page, "h2")).toEqual(["About", "Install in WorkFort", "Run it on another host"]);
+  expect(page.querySelector(".commands")).toBeNull();
+});
+
 it("submission_and_delisted_states_render_void_state", async () => {
   signIn(true);
   const colors = { pending: "info", approved: "success", rejected: "error" };

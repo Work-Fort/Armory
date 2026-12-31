@@ -149,7 +149,7 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Submissions – Armory moderation";
+    document.title = "Submissions | Armory moderation";
   }
 
   protected fetchPage(page: number) {
@@ -248,7 +248,7 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Published apps – Armory moderation";
+    document.title = "Published apps | Armory moderation";
   }
 
   protected fetchPage(page: number) {
@@ -397,7 +397,7 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Admins – Armory moderation";
+    document.title = "Admins | Armory moderation";
   }
 
   protected async fetchPage(page: number) {
@@ -476,7 +476,7 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Blocked publishers – Armory moderation";
+    document.title = "Blocked publishers | Armory moderation";
   }
 
   protected fetchPage(page: number) {
@@ -548,7 +548,7 @@ export class RegressionsPage extends ListView<ListCandidateRegressionsResponse, 
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Regressions – Armory moderation";
+    document.title = "Regressions | Armory moderation";
   }
 
   override disconnectedCallback(): void {
@@ -617,7 +617,7 @@ export class AuditPage extends ListView<ListAuditLogResponse> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Audit log – Armory moderation";
+    document.title = "Audit log | Armory moderation";
   }
 
   protected fetchPage(page: number) {
