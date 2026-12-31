@@ -54,12 +54,12 @@ export const TAGS_SHOWN = 2;
 
 const tagBadge = (tag: string) => html`<void-badge size="sm" variant="outline" color="success">${tag}</void-badge>`;
 
-/** The first tags of an app. If there are more, a three-dot button opens the list of all of them. */
+/** The first tags of an app. If there are more, a three-dot button at the end of the row opens the list of all of them. */
 export const tagRow = (tags: readonly string[]) => html`
   <div class="pills">
     ${tags.slice(0, TAGS_SHOWN).map(tagBadge)}
     ${tags.length > TAGS_SHOWN ? html`
-      <void-popover class="more-tags">
+      <void-popover align="end" class="more-tags">
         <void-popover-trigger><void-button size="sm" aria-label="More tags">${dots}</void-button></void-popover-trigger>
         <void-popover-content>
           <ul class="pills">${tags.map((tag) => html`<li>${tagBadge(tag)}</li>`)}</ul>

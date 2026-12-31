@@ -176,6 +176,8 @@ it("catalog_card_orders_category_first_then_popular_tags_with_overflow_popover",
     const popover = await find(cards[i] ?? document.body, "void-popover");
     const trigger = await find(popover, "[aria-label='More tags']");
     const content = await find(popover, "void-popover-content");
+    // The button is at the right edge of the card, so its list opens from that edge.
+    expect(popover.getAttribute("align")).toBe("end");
     for (const activate of [() => { trigger.click(); }, () => press(trigger, "Enter"), () => press(trigger, " ")]) {
       expect(popover.hasAttribute("open")).toBe(false);
       activate();

@@ -274,6 +274,7 @@ void-alert-description ul {
 /* The link of the title covers the card. The button and its list are above it. */
 .more-tags {
   position: relative;
+  margin-inline-start: auto;
   z-index: 1;
 }
 
