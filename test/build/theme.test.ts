@@ -12,3 +12,11 @@ it("index_html_enables_aurora_theme", () => {
   expect(read("web/src/main.ts")).toContain('import "@voidable/theme/themes/aurora.css";');
   expect(read("node_modules/@voidable/theme/dist/themes/aurora.css")).toContain('[data-void-theme="aurora"]');
 });
+
+it("web_app_bundles_inter_and_jetbrains_mono", () => {
+  // Armory runs on its own site, so no host app loads the fonts for it.
+  expect(read("web/src/main.ts")).toContain('import "@voidable/theme/fonts.css";');
+  const fonts = read("node_modules/@voidable/theme/dist/fonts.css");
+  expect(fonts).toMatch(/font-family:\s*["']?Inter\b/);
+  expect(fonts).toMatch(/font-family:\s*["']?JetBrains Mono\b/);
+});
