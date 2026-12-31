@@ -9,6 +9,7 @@ import {
   type ListAppsResponse,
 } from "@workfort/proto";
 import { call, query } from "../lib/api";
+import { categoryIcon } from "../lib/category-icon";
 import { pillRow } from "../lib/overflow";
 import { navigate, router } from "../lib/router";
 import { appIcon, empty, failure, loading, pager, valueOf, View } from "../lib/view";
@@ -99,10 +100,10 @@ export class CatalogPage extends View<State> {
     const all = categories.reduce((sum, { count }) => sum + count, 0);
     const link = (name: string, label: string, count: number) => html`
       <a href=${`/${query({ q, category: name })}`} aria-current=${name === category ? "page" : nothing}>
-        <span>${label}</span><span class="count">${count}</span>
+        ${categoryIcon(name)}<span class="category-name">${label}</span><span class="count">${count}</span>
       </a>`;
     return html`
-      <void-page width="wide">
+      <void-page width="full">
         <void-page-head>
           <h1>Apps for your fort</h1>
           <p>Browse reviewed container apps, then install them from the App Store in WorkFort.</p>

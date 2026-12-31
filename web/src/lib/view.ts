@@ -94,9 +94,10 @@ export const pager = (list: { total: number; page: number; limit: number }, go: 
       ></void-pagination>`
     : nothing;
 
-export const statusBadge = (status: string) => {
+/** Where a submission or an app stands, as a dot and the word. */
+export const statusState = (status: string) => {
   const color = { pending: "info", approved: "success", rejected: "error" }[status] ?? "default";
-  return html`<void-badge size="sm" color=${color}>${status}</void-badge>`;
+  return html`<void-state color=${color}>${status}</void-state>`;
 };
 
 const badge = (labels: Record<string, readonly [label: string, color: string]>, value: string, unknown: string) => {

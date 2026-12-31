@@ -5,7 +5,7 @@ import { call, query } from "../lib/api";
 import { session } from "../lib/session";
 import "../lib/verification-dialog";
 import {
-  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, pager, publisherGate, statusBadge, View,
+  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, pager, publisherGate, statusState, View,
 } from "../lib/view";
 
 interface State {
@@ -112,7 +112,7 @@ export class MinePage extends View<State> {
             : nothing}
         </div>
         <div class="submission-side">
-          ${statusBadge(status)}
+          ${statusState(status)}
           <void-actions justify="end">
             ${pending
               ? html`

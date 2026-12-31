@@ -3,11 +3,14 @@
 // look at what the pages give them.
 import { create } from "@bufbuild/protobuf";
 import { CatalogAppSchema, toWireJson, UserProfileSchema } from "@workfort/proto";
+import { render } from "lit";
 import { beforeEach, expect, it, vi } from "vitest";
+import { router } from "../../web/src/lib/router";
 import { session } from "../../web/src/lib/session";
-import { DELIST_NOTICE } from "../../web/src/pages/admin";
+import { adminPage, DELIST_NOTICE } from "../../web/src/pages/admin";
 import "../../web/src/pages/catalog";
 import "../../web/src/pages/detail";
+import "../../web/src/pages/mine";
 import "../../web/src/pages/submit";
 import { exampleManifest } from "../fixtures/example-app";
 import { exampleApp, find, serve, show, type } from "./setup";
@@ -158,4 +161,75 @@ it("says what delisting does not do, and needs a reason", async () => {
   await find(page, "[data-done]");
   expect(calls.at(-1)).toEqual({ method: "POST", path: "/api/v1/admin/apps/example-app/delist", body: { reason: "Broken" } });
   expect(page.querySelector("[data-delist]")).toBeNull();
+});
+
+const submission = (status: string) => ({ id: `sub_${status}`, status, revision: 1, app: exampleManifest(), submitter_github_id: "7", submitter_github_login: "me" });
+
+it("pages_use_full_width_layout", async () => {
+  signIn(true);
+  serve(({ path }) => [200, path.includes("categories")
+    ? { categories: [] }
+    : path.startsWith("/api/v1/apps/") ? { app: listed() } : { items: [], total: 0, page: 1, limit: 24 }]);
+  await find(show("armory-catalog"), "void-page[width=full] .catalog");
+  await find(show("armory-detail", { app: "example-app" }), "void-page[width=full] .detail");
+  for (const path of ["/admin", "/admin/apps", "/admin/submissions/sub_1"]) {
+    const admin = document.createElement("div");
+    render(adminPage(path), admin);
+    expect(admin.querySelector("void-page")?.getAttribute("width"), path).toBe("full");
+  }
+});
+
+it("submission_and_delisted_states_render_void_state", async () => {
+  signIn(true);
+  const colors = { pending: "info", approved: "success", rejected: "error" };
+  const state = async (page: HTMLElement, status: string, color: string) => {
+    const element = await vi.waitFor(() => {
+      const found = [...page.querySelectorAll("void-state")].find(({ textContent }) => textContent === status);
+      if (!found) throw new Error(`no void-state says ${status}`);
+      return found;
+    });
+    expect(element.getAttribute("color")).toBe(color);
+    expect([...page.querySelectorAll("void-badge")].map(({ textContent }) => textContent)).not.toContain(status);
+  };
+
+  serve(() => [200, { items: Object.keys(colors).map(submission), total: 3, page: 1, limit: 25 }]);
+  const mine = show("armory-mine");
+  for (const [status, color] of Object.entries(colors)) await state(mine, status, color);
+
+  for (const [status, color] of Object.entries(colors)) {
+    serve(() => [200, { review: { submission: submission(status), warnings: [] } }]);
+    await state(show("armory-review", { submission: `sub_${status}` }), status, color);
+  }
+
+  serve(({ method }) => method === "GET" ? [200, { items: [listed()], total: 1, page: 1, limit: 25 }] : [204]);
+  const published = show("armory-published");
+  (await find(published, "[data-delist]")).click();
+  type(await find(published, "[data-reason]"), "Broken");
+  const confirm = await find(published, "[data-confirm]:not([disabled])");
+  confirm.click();
+  await state(published, "delisted", "default");
+});
+
+it("catalog_category_sidebar_renders_icon_name_count_and_selected_state", async () => {
+  history.replaceState(null, "", "/?category=media");
+  serve(({ path }) => [200, path.includes("categories")
+    ? { categories: [{ name: "media", count: 3 }, { name: "beekeeping", count: 2 }, { name: "constructor", count: 1 }] }
+    : { items: [], total: 0, page: 1, limit: 24 }]);
+  const page = show("armory-catalog");
+  await find(page, ".catalog-side a:nth-of-type(4)");
+  const rows = () => [...page.querySelectorAll(".catalog-side a")].map((row) => ({
+    // In the order of the row: the count is at its end.
+    parts: [...row.children].map((part) => part.getAttribute("data-icon") ?? part.textContent),
+    drawn: (row.querySelector("svg[aria-hidden=true]")?.childElementCount ?? 0) > 0,
+    current: row.getAttribute("aria-current"),
+  }));
+  expect(rows()).toEqual([
+    { parts: ["all", "All apps", "6"], drawn: true, current: null },
+    { parts: ["media", "media", "3"], drawn: true, current: "page" },
+    { parts: ["other", "beekeeping", "2"], drawn: true, current: null },
+    { parts: ["other", "constructor", "1"], drawn: true, current: null },
+  ]);
+  history.replaceState(null, "", "/");
+  router.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => { expect(rows().map(({ current }) => current)).toEqual(["page", null, null, null]); });
 });
