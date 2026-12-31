@@ -10,6 +10,8 @@ import { parseCatalog } from "../fixtures/scope-catalog";
 const ORIGIN = "https://armory.test";
 const NOW = "2026-12-26T12:00:00Z";
 const SHA = "ab".repeat(32);
+/** test/worker/entry-digest.test.ts checks its value. */
+const entry_digest = expect.stringMatching(/^sha256:[0-9a-f]{64}$/) as string;
 const CACHED = "public, max-age=60, s-maxage=60";
 
 /** Sends a request and waits until its response is in the cache. */
@@ -85,7 +87,10 @@ describe("GET /catalog.json", () => {
     const first = await addApp("a-app", { icon: "png" });
     await addApp("gone", { status: "delisted" });
     const body = await (await get("/catalog.json")).json<{ apps: unknown[] }>();
-    expect(body.apps).toEqual([{ ...first, icon_url: `${ORIGIN}/icons/${SHA}.png` }, second]);
+    expect(body.apps).toEqual([
+      { ...first, icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
+      { ...second, entry_digest },
+    ]);
     const { catalog, warnings } = parseCatalog(body);
     expect(warnings).toEqual([]);
     expect(catalog.apps.map(({ id }) => id)).toEqual(["a-app", "b-app"]);
@@ -234,7 +239,7 @@ describe("GET /api/v1/apps/:id", () => {
     expect(response.headers.get("Cache-Control")).toBe(CACHED);
     expect(await response.json()).toEqual({
       app: {
-        app: { ...manifest, icon_url: `${ORIGIN}/icons/${SHA}.png` },
+        app: { ...manifest, icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
         owner_login: "octocat",
         created_at: NOW,
         updated_at: NOW,

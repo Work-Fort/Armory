@@ -45,6 +45,7 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 - **Errors** are a `workfort.common.v1.Problem` (RFC 9457, `application/problem+json`). Build them with `errorResponse`, or `manifestProblem` for a refused manifest, in `src/worker/responses.ts`.
 - **Caching:** responses are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
 - **Catalog changes** must raise `catalog_meta.version` and set `updated_at` in the same D1 `batch()`. The `ETag` of `/catalog.json` comes from that version, so without it Scope keeps the old catalog.
+- **`entry_digest`** (`src/worker/entry-digest.ts`) names the published manifest of a catalog entry: the SHA-256 of its RFC 8785 form, without `icon_url`, `verification` and `entry_digest`. It is no image digest. Clients compute it again, so its rule in `workfort/armory/v1/catalog.proto` must not change. `test/fixtures/armory_catalog_entry_v1.json` has golden entries for clients in any language.
 - **App manifests** go through `validateManifest` in `src/worker/manifest.ts` before they are stored. It refuses unknown keys, so a new Proto field needs a check there first.
 
 ## Sign-in and publisher API

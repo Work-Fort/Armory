@@ -22,7 +22,7 @@
     "@bufbuild/protobuf": "^2.17.0",
     "@voidable/theme": "0.82.4",
     "@voidable/ui": "0.82.4",
-    "@workfort/proto": "0.162.0",
+    "@workfort/proto": "0.177.0",
     "lit": "^3.3.3"
   }
 }

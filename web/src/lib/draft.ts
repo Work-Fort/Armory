@@ -132,8 +132,10 @@ export function importManifest(source: string, options: { allowReserved: boolean
   }
   if (!isObject(json)) return { ok: false, message: "The manifest must be a JSON object." };
   if (Array.isArray(json.apps)) return { ok: false, message: "This is a whole catalog. Paste one of its apps." };
-  // Published manifests have the icon's URL, but a submission names the uploaded icon.
+  // Published apps have the icon's URL, but a submission names the uploaded icon. They
+  // all have a digest too, which Armory computes again.
   const { icon_url: icon, ...manifest } = json;
+  delete manifest.entry_digest;
   const result = validateManifest(manifest, options);
   return {
     ok: true,
