@@ -36,8 +36,6 @@ crons = ["17 * * * *"]
 name = "armory"
 workers_dev = false
 preview_urls = false
-# None yet. Replace it with the ARTIFACTS_BUCKET binding once the bucket exists, see README.md.
-r2_buckets = []
 
 [env.production.triggers]
 crons = ["17 * * * *"]
@@ -49,6 +47,12 @@ database_name = "armory"
 # README.md. Never commit the real ID.
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Release artifacts, public at https://artifacts.apps.workfort.dev. The bucket and its
+# domain are owned by workfort-infrastructure (pulumi/cloudflare-main) too.
+[[env.production.r2_buckets]]
+binding = "ARTIFACTS_BUCKET"
+bucket_name = "armory-artifacts"
 
 # Flood guard on GET /api/v1/apps, per client IP and Cloudflare location. Only
 # requests that miss the cache count.
