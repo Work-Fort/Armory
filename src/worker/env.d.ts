@@ -29,7 +29,7 @@ declare namespace Cloudflare {
      * { endpoint, bucket, region?, access_key_id, secret_access_key }. Without its store, evidence has no link.
      */
     VERIFICATION_EVIDENCE_SIGNING_CONFIG_JSON?: string;
-    /** The public storage of release artifacts. Without it, delisting deletes no manifests. */
+    /** The public storage of release artifacts. Without it, no artifact is ever deleted. */
     ARTIFACTS_BUCKET?: R2Bucket;
     /** Secret. Bearer tokens that may register release artifacts, separated by commas. Without one, only admins may. */
     ARTIFACT_PUBLISH_TOKENS?: string;

@@ -6,6 +6,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import {
   ReleaseArtifactBindingSchema, ReleaseArtifactPlatformSchema, type ReleaseArtifactBinding,
 } from "@workfort/proto";
+import { artifactKey, artifactPath, LAYERS_MAX, MANIFEST_TYPES, PLATFORM_SIZE_MAX, type Role } from "./artifact-objects";
 import { audited } from "./audit";
 import { refuseBearer } from "./bearer";
 import { readAtMost } from "./body";
@@ -16,30 +17,14 @@ import { JSON_TYPE, sha256Hex, WRITE_OPTIONS } from "./wire";
 
 export const RELEASE_ARTIFACTS_PATH = "/api/v1/release-artifacts";
 
-/** Of the manifest, the config and the layers of one platform. */
-export const PLATFORM_SIZE_MAX = 1024 * 1024 * 1024;
 const BODY_MAX = 1024 * 1024;
 const PLATFORMS_MAX = 16;
-const LAYERS_MAX = 256;
 
 const BASE_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/;
 const BASE_URL_MAX = 512;
-const MANIFEST_TYPES: readonly string[] = [
-  "application/vnd.oci.image.manifest.v1+json",
-  "application/vnd.docker.distribution.manifest.v2+json",
-];
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/i;
 /** The digest of no bytes, which some tools give for a missing index. */
 const EMPTY_DIGEST = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
-type Role = "manifest" | "config" | "layer";
-
-/** The path of an object below artifact_base_url. */
-export const artifactPath = (role: Role, digest: string) =>
-  `${role === "manifest" ? "manifests" : "blobs"}/${digest.replace(":", "/")}`;
-
-/** The key of an object in ARTIFACTS_BUCKET. */
-export const artifactKey = (role: Role, digest: string) => `v1/${artifactPath(role, digest)}`;
 
 // Registration
 
@@ -506,5 +491,56 @@ export async function deleteDelistedManifests(env: Cloudflare.Env, appId?: strin
     "UPDATE release_artifacts SET cleaned_at = ? WHERE release_id IN (SELECT value FROM json_each(?))",
   )
     .bind(new Date().toISOString(), JSON.stringify(cleaned))
+    .run();
+}
+
+// Garbage collection
+
+/** How long the objects of a superseded or delisted release stay. The trigger in migration 0008 has it too. */
+const RETENTION = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')";
+/** Objects for each run, which is one request to the bucket. */
+const COLLECT_MAX = 500;
+
+/**
+ * Whether the object `o` of the release `b` is no longer needed by it. Never NULL, because
+ * its negation decides what stays. The manifest of a delisted release is left to
+ * deleteDelistedManifests until that is done, which also purges it from the edge cache.
+ */
+const expired = (b: string, o: string) =>
+  `(${b}.status IN ('superseded', 'delisted')
+    AND coalesce(${b}.delisted_at, ${b}.superseded_at, '9999') < ${RETENTION}
+    AND (${o}.role <> 'manifest' OR ${b}.status <> 'delisted' OR ${b}.cleaned_at IS NOT NULL))`;
+
+/**
+ * Deletes objects that only expired releases have, and the rows that link them to those.
+ * An object that any other release has stays, and so do its rows. At most `max` objects:
+ * the cron trigger does the rest in its next runs.
+ */
+export async function deleteExpiredObjects(env: Cloudflare.Env, max = COLLECT_MAX): Promise<void> {
+  const bucket = env.ARTIFACTS_BUCKET;
+  if (!bucket) return;
+  // A config and a layer with the same digest are the same stored object. A manifest isn't.
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT o.digest, o.role = 'manifest' AS manifest
+     FROM release_artifacts AS b JOIN release_artifact_objects AS o ON o.release_id = b.release_id
+     WHERE ${expired("b", "o")} AND NOT EXISTS (
+       SELECT 1 FROM release_artifact_objects AS u JOIN release_artifacts AS k ON k.release_id = u.release_id
+       WHERE u.digest = o.digest AND (u.role = 'manifest') = (o.role = 'manifest') AND NOT ${expired("k", "u")})
+     LIMIT ?`,
+  )
+    .bind(max)
+    .all<{ digest: string; manifest: number }>();
+  if (results.length === 0) return;
+  // First the objects: without their rows, a failure here could never be made up for.
+  await bucket.delete(results.map(({ digest, manifest }) => artifactKey(manifest ? "manifest" : "layer", digest)));
+  await env.DB.prepare(
+    `DELETE FROM release_artifact_objects WHERE rowid IN (
+       SELECT o.rowid FROM json_each(?) AS j
+       JOIN release_artifact_objects AS o
+         ON o.digest = j.value ->> 'digest' AND (o.role = 'manifest') = (j.value ->> 'manifest')
+       JOIN release_artifacts AS b ON b.release_id = o.release_id
+       WHERE ${expired("b", "o")})`,
+  )
+    .bind(JSON.stringify(results))
     .run();
 }

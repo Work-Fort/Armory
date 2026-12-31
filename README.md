@@ -148,6 +148,19 @@ Results are read with a session, never with an ingest token:
 - **Sizes** are numbers or decimal strings. `total_size_bytes` counts each digest once and is at most 1 GiB for each platform.
 - **A binding never changes.** The same request again gets the same answer with a 200 instead of a 201, and other artifacts for the revision a 409 `conflicting_release`.
 - **Delisting** deletes the manifests of all the app's releases from the bucket, except those that another published app has. Blobs stay. A manifest that a pending submission has is deleted only when that submission is closed. The hourly cron trigger does that, and tries again what failed.
+- **Garbage collection**: the cron trigger also deletes the objects that only expired releases have. A release expires 30 days after it was superseded or delisted. An object that any other release has stays, such as a shared layer. Each run deletes at most 500 objects, and their rows in `release_artifact_objects`.
+
+`scripts/mirror-release-artifacts.ts` stores an image and registers it. It needs disk space for the whole image, so run it in a short-lived job, never on a host that is always on:
+
+```sh
+node scripts/mirror-release-artifacts.ts \
+  --image ghcr.io/example-org/slate:1.0.0@sha256:<hex> --platform linux/amd64 --platform linux/arm64 \
+  --submission <ID> --revision 1 --artifact-base-url https://artifacts.example.org/v1
+```
+
+- **Input**: `--image` and every `--platform` as in the app's manifest. The environment has `ARTIFACT_PUBLISH_TOKEN` (one of `ARTIFACT_PUBLISH_TOKENS`), `R2_ENDPOINT` (only the origin), `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. For a private registry, it also has `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`.
+- **Checks**: every digest and size, the platform in every config, and the limit of 1 GiB for each platform. If anything is wrong, nothing is uploaded.
+- **Uploads** skip objects that are already in the bucket. After a failure, run it again.
 
 ## Local sign-in
 
@@ -195,7 +208,7 @@ Verification has its own, set the same way:
 Release artifacts have their own too, all optional:
 
 - `ARTIFACT_PUBLISH_TOKENS` (secret): the bearer tokens that may register artifacts, separated by commas. Without any, only admins can.
-- `ARTIFACTS_BUCKET`: the R2 bucket, bound with `[[env.production.r2_buckets]]` in `wrangler.toml`, in place of `r2_buckets = []`, once it exists. Without it, delisting deletes no manifests until it is bound.
+- `ARTIFACTS_BUCKET`: the R2 bucket, bound with `[[env.production.r2_buckets]]` in `wrangler.toml`, in place of `r2_buckets = []`, once it exists. Without it, no artifact is deleted until it is bound.
 - `ARTIFACT_PURGE_ZONE_ID` and `ARTIFACT_PURGE_API_TOKEN` (secret): the Cloudflare zone of the artifacts' domain, and a token that may only purge its cache. Without them, the edge cache can keep serving the manifests of a delisted app.
 
 ## License

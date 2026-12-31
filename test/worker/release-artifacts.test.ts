@@ -5,8 +5,9 @@ import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { CatalogAppSchema } from "@workfort/proto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { canonicalEntry, entryDigest } from "../../src/worker/entry-digest";
+import { artifactKey, artifactPath, PLATFORM_SIZE_MAX } from "../../src/worker/artifact-objects";
 import worker from "../../src/worker/index";
-import { artifactKey, artifactPath, PLATFORM_SIZE_MAX, RELEASE_ARTIFACTS_PATH } from "../../src/worker/release-artifacts";
+import { deleteExpiredObjects, RELEASE_ARTIFACTS_PATH } from "../../src/worker/release-artifacts";
 import { sha256Hex } from "../../src/worker/wire";
 import { exampleManifest } from "../fixtures/example-app";
 import { send, signIn, type SendOptions } from "./client";
@@ -463,4 +464,94 @@ it("purges the edge cache, and tries again later if that fails", async () => {
     files: [`${BASE}/${artifactPath("manifest", platform.platform_manifest_digest)}`],
   });
   expect(await releaseOf(id)).toMatchObject({ cleaned_at: expect.any(String) as string });
+});
+
+const collect = () => worker.scheduled(createScheduledController(), env);
+/** As if the release had been superseded or delisted that many days ago. */
+const age = (id: string, days: number) =>
+  env.DB.prepare(
+    `UPDATE release_artifacts SET superseded_at = iif(superseded_at IS NULL, NULL, ?1),
+       delisted_at = iif(delisted_at IS NULL, NULL, ?1)
+     WHERE submission_revision_id = (SELECT id FROM submission_revisions WHERE submission_id = ?2)`,
+  ).bind(new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString(), id).run();
+const links = (id: string) =>
+  env.DB.prepare(
+    `SELECT count(*) AS n FROM release_artifact_objects AS o JOIN release_artifacts AS a ON a.release_id = o.release_id
+     JOIN submission_revisions AS r ON r.id = a.submission_revision_id WHERE r.submission_id = ?`,
+  ).bind(id).first<number>("n");
+/** Which objects of an image are stored: manifest, config, shared layer, own layer. */
+const kept = (platform: Platform) =>
+  Promise.all([
+    stored("manifest", platform.platform_manifest_digest),
+    ...[platform.config_digest, ...platform.layers.map(({ digest }) => digest)].map((digest) => stored("layer", digest)),
+  ]);
+
+it("artifact_gc_retains_shared_layers_across_live_releases", async () => {
+  const [first, second, board] = [await storePlatform("slate"), await storePlatform("slate 2"), await storePlatform("board")];
+  const old = await publish("slate", { platforms: [first] });
+  await publish("slate", { platforms: [second] }, "0.2.0");
+  const other = await publish("board", { platforms: [board] });
+  const all = [true, true, true, true];
+
+  // Superseded, but within its 30 days.
+  await age(old.id, 29);
+  await collect();
+  expect(await kept(first)).toEqual(all);
+  expect(await links(old.id)).toBe(4);
+
+  // Expired: only what no other release has goes. The link to the shared layer stays.
+  await age(old.id, 31);
+  await collect();
+  expect(await kept(first)).toEqual([false, false, true, false]);
+  expect(await links(old.id)).toBe(1);
+  expect(await kept(second)).toEqual(all);
+  expect(await kept(board)).toEqual(all);
+
+  // A delisted release loses its manifest at once, and its blobs after 30 days.
+  await delist("board");
+  await age(other.id, 29);
+  await collect();
+  expect(await kept(board)).toEqual([false, true, true, true]);
+  await age(other.id, 31);
+  await collect();
+  expect(await kept(board)).toEqual([false, false, true, false]);
+  expect(await kept(second)).toEqual(all);
+
+  // A release within its 30 days keeps the shared layer. After the last one, it goes too.
+  await delist("slate");
+  await age(old.id, 31);
+  await collect();
+  expect(await kept(second)).toEqual([false, true, true, true]);
+  await env.DB.exec("UPDATE release_artifacts SET delisted_at = '2026-01-01T00:00:00.000Z'");
+  await collect();
+  expect(await kept(second)).toEqual([false, false, false, false]);
+  expect((await bucket().list()).objects).toEqual([]);
+  expect(await env.DB.prepare("SELECT count(*) AS n FROM release_artifact_objects").first("n")).toBe(0);
+});
+
+it("deletes a limited number of expired objects at a time", async () => {
+  const { id } = await publish("slate", await storeImage("slate"));
+  await publish("slate", { platforms: [await storePlatform("slate 2")] }, "0.2.0");
+  await age(id, 31);
+  // Two platforms with a manifest, a config and a layer of their own, and the shared layer twice.
+  expect(await links(id)).toBe(8);
+  await deleteExpiredObjects(env, 4);
+  expect(await links(id)).toBe(4);
+  await deleteExpiredObjects(env, 4);
+  expect(await links(id)).toBe(2);
+  await deleteExpiredObjects(env, 4);
+  expect(await links(id)).toBe(2);
+});
+
+it("keeps the rows of expired objects while the bucket fails or is missing", async () => {
+  const first = await storePlatform("slate");
+  const { id } = await publish("slate", { platforms: [first] });
+  await publish("slate", { platforms: [await storePlatform("slate 2")] }, "0.2.0");
+  await age(id, 31);
+  await deleteExpiredObjects({ ...env, ARTIFACTS_BUCKET: undefined });
+  const failing = { delete: () => Promise.reject(new Error("R2 is down")) } as unknown as R2Bucket;
+  await expect(deleteExpiredObjects({ ...env, ARTIFACTS_BUCKET: failing })).rejects.toThrow("R2 is down");
+  expect(await links(id)).toBe(4);
+  await collect();
+  expect(await kept(first)).toEqual([false, false, true, false]);
 });
