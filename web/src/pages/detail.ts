@@ -9,7 +9,7 @@ import {
 import { tagBadge } from "../lib/overflow";
 import { orderTags, tagsOf } from "../lib/tags";
 import {
-  appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeBadge, outsideLink, valueOf, View,
+  appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeState, outsideLink, valueOf, View,
 } from "../lib/view";
 
 const OIDC_LABELS: Record<keyof OidcValues, string> = {
@@ -107,7 +107,7 @@ function scopeChecks({ verification }: CatalogApp) {
   if (!verification?.platforms.length) return "No published results";
   return html`<div class="scope-checks">${verification.platforms.map((p) => html`
     <div data-platform=${p.platform}>
-      ${`${p.platform}: `}${outcomeBadge(p.outcome)}${` (Scope ${p.shellVersion})`}
+      ${`${p.platform}: `}${outcomeState(p.outcome)}${` (Scope ${p.shellVersion})`}
       ${p.missingCoverage.length > 0 ? html`<div class="muted">${`Not covered: ${coverageLabels(p.missingCoverage)}`}</div>` : nothing}
     </div>`)}</div>`;
 }

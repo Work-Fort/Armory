@@ -13,6 +13,8 @@ export default defineConfig({
           environment: "happy-dom",
           include: ["test/web/**/*.test.ts"],
           setupFiles: ["./test/web/setup.ts"],
+          // Without this, an imported stylesheet is empty.
+          css: true,
         },
       },
       {
