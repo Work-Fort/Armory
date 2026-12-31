@@ -57,7 +57,7 @@ describe("labels", () => {
       ["Baseline did not pass", "default"], ["Not compared", "default"],
     ]);
     expect(["source", "journeys", "other", "deep_link"].map(coverageLabel)).toEqual([
-      "Source checks (voidable check) did not run", "No app journeys declared", "Other checks did not run", "Check did not run: deep_link",
+      "Source checks did not run", "No app journeys declared", "Other checks did not run", "Check did not run: deep_link",
     ]);
   });
 });
@@ -66,7 +66,7 @@ describe("the app page", () => {
   const factOf = async () => {
     const page = show("armory-detail", { app: "example-app" });
     await find(page, "aside dl");
-    const fact = [...page.querySelectorAll("aside dl > div")].find((div) => textOf(div.querySelector("dt")) === "Scope checks");
+    const fact = [...page.querySelectorAll("aside dl > div")].find((div) => textOf(div.querySelector("dt")) === "WorkFort checks");
     return fact?.querySelector("dd");
   };
 
@@ -77,8 +77,8 @@ describe("the app page", () => {
     ] })]);
     const fact = await factOf();
     expect(textsOf(fact as Element, "[data-platform]")).toEqual([
-      "linux/amd64: Passed (Scope 0.80.0) Not covered: No app journeys declared, Source checks (voidable check) did not run",
-      "linux/arm64: Inconclusive (Scope 0.80.0)",
+      "linux/amd64: Passed (WorkFort 0.80.0) Not covered: No app journeys declared, Source checks did not run",
+      "linux/arm64: Inconclusive (WorkFort 0.80.0)",
     ]);
     expect(textOf(fact)).not.toMatch(/safe/i);
   });
@@ -113,7 +113,7 @@ describe("the publisher's submissions", () => {
     expect([...page.querySelectorAll("[data-verifications] li")].map((row) => textsOf(row, ".pills > *"))).toEqual([
       ["linux/amd64", "stable", "Passed", "View report"], ["linux/amd64", "candidate", "Inconclusive", "View report"],
     ]);
-    expect(textsOf(page, "[data-verifications] .muted")).toEqual(["Not covered: Source checks (voidable check) did not run"]);
+    expect(textsOf(page, "[data-verifications] .muted")).toEqual(["Not covered: Source checks did not run"]);
     (await find(page, "[data-report=ver_2]")).click();
     const dialog = await find(page, "armory-verification-dialog void-dialog[open]");
     await vi.waitFor(() => { expect(dialog.textContent).toContain("Not found"); });
@@ -142,7 +142,7 @@ describe("the review page", () => {
   it("says when nothing was tested, apart from what changed", async () => {
     const section = await open({ warnings: [{ code: "verification_missing", message: "Not verified: linux/amd64" }] });
     expect(textOf(section.querySelector("h2"))).toBe("Verification");
-    expect(textOf(section.querySelector("void-section-head p"))).toBe("No Scope verification results for revision 2 yet.");
+    expect(textOf(section.querySelector("void-section-head p"))).toBe("No WorkFort verification results for revision 2 yet.");
     expect(textsOf(section, "[data-missing] li")).toEqual(["Not verified: linux/amd64"]);
     expect(section.querySelector("table")).toBeNull();
     expect(document.querySelector("[data-changes]")).toBeNull();
@@ -157,20 +157,20 @@ describe("the review page", () => {
       warnings: ["verification_failed", "verification_inconclusive", "candidate_regression"].map((code) => ({ code, message: code })),
     });
     expect(textOf(section.querySelector("void-section-head p")))
-      .toBe("Latest Scope checks for revision 2. Verification does not approve an app.");
+      .toBe("Latest WorkFort checks for revision 2. Verification does not approve an app.");
     const [results, comparisons] = section.querySelectorAll("table");
-    expect(textsOf(results as Element, "th")).toEqual(["Platform", "Channel", "Result", "Scope", "Missing coverage", "Recorded", "Report"]);
+    expect(textsOf(results as Element, "th")).toEqual(["Platform", "Channel", "Result", "WorkFort", "Missing coverage", "Recorded", "Report"]);
     const cells = textsOf(results as Element, "td");
     expect(cells.slice(0, 5)).toEqual(["linux/amd64", "candidate", "Failed", "0.81.0-rc.1", "None"]);
-    expect(cells.slice(7, 12)).toEqual(["linux/amd64", "stable", "Passed", "0.80.0", "Source checks (voidable check) did not run"]);
+    expect(cells.slice(7, 12)).toEqual(["linux/amd64", "stable", "Passed", "0.80.0", "Source checks did not run"]);
     expect(cells[6]).toBe("View report");
     expect(textOf(section.querySelector("h3"))).toBe("Candidate shell checks");
     expect(textOf(section.querySelector("[data-comparisons] > p")))
-      .toBe("Advisory checks against upcoming Scope releases. Working apps stay published.");
+      .toBe("Advisory checks against upcoming WorkFort releases. Working apps stay published.");
     expect(textsOf(comparisons as Element, "th")).toEqual(["Platform", "Candidate", "Baseline", "Comparison"]);
     expect(textsOf(comparisons as Element, "td void-badge")).toEqual(["Failed", "Passed", "Regressed: failed", "Passed", "Not compared"]);
     expect(textsOf(document.body, "[data-warning] void-alert-title"))
-      .toEqual(["Verification failed", "Verification was inconclusive", "Candidate Scope regression"]);
+      .toEqual(["Verification failed", "Verification was inconclusive", "Candidate WorkFort regression"]);
   });
 
   it("has no comparisons without a candidate run", async () => {
@@ -195,7 +195,7 @@ describe("the regressions page", () => {
     const { root } = open({ not_compared });
     expect(textOf(await find(root, "[data-not-compared]"))).toBe(text);
     expect(textOf(root.querySelector(".empty-title"))).toBe("No regressions found");
-    expect(textOf(root.querySelector("void-empty p"))).toBe("Published apps that fail on a candidate Scope release appear here.");
+    expect(textOf(root.querySelector("void-empty p"))).toBe("Published apps that fail on a candidate WorkFort release appear here.");
     expect(document.title).toBe("Regressions | Armory moderation");
     expect(textOf(root.querySelector("[aria-current=page]"))).toBe("Regressions");
   });
@@ -211,9 +211,9 @@ describe("the regressions page", () => {
     ]);
     expect(table.querySelector("a")?.getAttribute("href")).toBe("/admin/submissions/sub_1");
     expect(root.querySelector("[data-not-compared]")).toBeNull();
-    expect(root.querySelector("void-field")?.getAttribute("label")).toBe("Scope shell version");
+    expect(root.querySelector("void-field")?.getAttribute("label")).toBe("WorkFort version");
     const input = await find(root, "[data-version]");
-    expect(input.getAttribute("placeholder")).toBe("Filter by shell version");
+    expect(input.getAttribute("placeholder")).toBe("Filter by WorkFort version");
     type(input, " 0.81.0-rc.1 ");
     await vi.waitFor(() => {
       expect(calls.at(-1)?.path).toBe("/api/v1/admin/verifications/regressions?shell_version=0.81.0-rc.1&page=1&limit=25");
@@ -267,9 +267,9 @@ describe("the report dialog", () => {
     expect(textOf(dialog.querySelector("void-dialog-title"))).toBe("Verification report");
     const { subject, verifier } = base as unknown as { subject: { image: { platform: string } }; verifier: Record<string, string> };
     expect(textOf(dialog.querySelector("[data-summary]")))
-      .toBe(`${subject.image.platform} · Scope ${verifier.shell_version ?? ""} (stable) · Suite ${verifier.suite_version ?? ""}`);
+      .toBe(`${subject.image.platform} · WorkFort ${verifier.shell_version ?? ""} (stable) · Suite ${verifier.suite_version ?? ""}`);
     expect(textsOf(dialog, "h3")).toEqual(["Not covered", "Findings", "Evidence"]);
-    expect(textsOf(dialog, "[data-section=coverage] li")).toEqual([`Source checks (voidable check) did not run${HTML}`]);
+    expect(textsOf(dialog, "[data-section=coverage] li")).toEqual([`Source checks did not run${HTML}`]);
     expect(textsOf(dialog, "[data-section=findings] li")).toEqual(
       ["Failure", "Version warning", "Component warning", "Visual note"].map((label) => `${label} some_code${HTML}`),
     );

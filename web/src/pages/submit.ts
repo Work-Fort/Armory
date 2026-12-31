@@ -276,7 +276,7 @@ export class SubmitPage extends View<State> {
             ${text("docs_url", "Documentation", { type: "url", placeholder: "https://" })}
           </div>
           <div class="pair">
-            ${text("min_scope_version", "Oldest Scope version", { helper: "Leave empty if any version works" })}
+            ${text("min_scope_version", "Oldest WorkFort version", { helper: "Leave empty if any version works" })}
             ${text("min_voidable_ui", "Oldest Voidable UI version", { helper: "Leave empty if any version works" })}
           </div>
         </void-section>
