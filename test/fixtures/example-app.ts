@@ -2,7 +2,7 @@
 
 export const DIGEST = `sha256:${"0123456789abcdef".repeat(4)}`;
 
-/** A manifest that uses every field, as parsed from JSON. */
+/** A manifest that uses every field except tags, as parsed from JSON. */
 export const exampleManifest = (name = "example-app") => ({
   id: name,
   name,

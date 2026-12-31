@@ -18,6 +18,7 @@ export const APP_NAME = /^[a-z0-9][a-z0-9-]*$/;
 export const APP_NAME_MAX = 40;
 export const CATEGORY = /^[a-z0-9][a-z0-9-]*$/;
 export const CATEGORY_MAX = 32;
+export const TAGS_MAX = 10;
 export const DEFAULT_HEALTH_PATH = "/ui/health";
 
 /** Names only an admin can use. */
@@ -37,6 +38,7 @@ export const MANIFEST_KEYS = {
   app: [
     "id", "name", "label", "version", "tagline", "description", "category", "author", "license",
     "repo_url", "docs_url", "min_voidable_ui", "min_scope_version", "commands", "container",
+    "tags",
   ],
   author: ["name", "url"],
   command: ["name", "description", "usage"],
@@ -193,6 +195,17 @@ export function textProblem(value: unknown, rule: TextRule): string | undefined 
   return rule.check?.(value);
 }
 
+/** Tags look like the category, which counts as the first one: no tag repeats it. */
+function checkTags(c: Checker, app: Obj): void {
+  const seen = new Set<string>(typeof app.category === "string" ? [app.category] : []);
+  c.list(app, "tags", "", TAGS_MAX).forEach((tag, i) => {
+    const path = `tags[${String(i)}]`;
+    const problem = textProblem(tag, { max: CATEGORY_MAX, check: matches(CATEGORY) });
+    if (problem === undefined) c.unique(seen, tag as string, path);
+    else c.fail(path, problem);
+  });
+}
+
 function checkCommands(c: Checker, app: Obj): void {
   const names = new Set<string>();
   c.list(app, "commands", "", 16).forEach((entry, i) => {
@@ -315,6 +328,7 @@ export function validateManifest(
   c.text(app, "tagline", "", { max: 140 });
   c.text(app, "description", "", { max: 2000, multiline: true });
   c.text(app, "category", "", { max: CATEGORY_MAX, check: matches(CATEGORY) });
+  checkTags(c, app);
   const author = c.object(app.author, "author", MANIFEST_KEYS.author);
   if (author) {
     c.text(author, "name", "author", { max: 80 });

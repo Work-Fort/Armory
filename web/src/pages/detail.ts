@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, nothing, type LitElement } from "lit";
 import { GetAppResponseSchema, type AppDetail, type CatalogApp } from "@workfort/proto";
-import { ApiError, callWithJson } from "../lib/api";
+import { ApiError, call } from "../lib/api";
 import {
   composeFile, envFile, fillPlaceholders, hasPlaceholder, initialInputs, inputProblems, isSecret, random32, usedPlaceholders,
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
 import { tagBadge } from "../lib/overflow";
-import { orderTags, tagsOf } from "../lib/tags";
+import { orderTags } from "../lib/tags";
 import {
   appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeState, outsideLink, valueOf, View,
 } from "../lib/view";
@@ -20,8 +20,6 @@ const OIDC_LABELS: Record<keyof OidcValues, string> = {
 
 interface DetailState {
   detail?: AppDetail;
-  /** The category of the app, and then its other tags. */
-  tags: readonly string[];
   error?: string | undefined;
   missing?: boolean;
 }
@@ -30,7 +28,7 @@ export class DetailPage extends View<DetailState> {
   static override properties = { app: {} };
   /** The ID of the app. */
   declare app: string;
-  protected state: DetailState = { tags: [] };
+  protected state: DetailState = {};
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -42,12 +40,10 @@ export class DetailPage extends View<DetailState> {
     return this.attempt(
       async () => {
         const path = `/api/v1/apps/${encodeURIComponent(this.app)}`;
-        const { message: { app: detail }, json } = await callWithJson(GetAppResponseSchema, path, { signal: this.signal });
+        const { app: detail } = await call(GetAppResponseSchema, path, { signal: this.signal });
         if (!detail?.app) throw new Error("The answer has no app.");
         document.title = `${detail.app.label} | WorkFort Armory`;
-        const { app: item } = json as { app?: { app?: unknown } };
-        const [tags = []] = orderTags([{ category: detail.app.category, tags: tagsOf(item?.app) }]);
-        this.set({ detail, tags });
+        this.set({ detail });
       },
       (message, error) => {
         this.set(error instanceof ApiError && error.status === 404 ? { missing: true } : { error: message });
@@ -56,7 +52,7 @@ export class DetailPage extends View<DetailState> {
   };
 
   protected override render() {
-    const { detail, tags, error, missing } = this.state;
+    const { detail, error, missing } = this.state;
     const app = detail?.app;
     if (missing) {
       return html`<void-page>${empty("App not found", "It may have been removed from the catalog.",
@@ -85,7 +81,7 @@ export class DetailPage extends View<DetailState> {
             ${app.commands.length > 0 ? commands(app) : nothing}
             <armory-install .app=${app}></armory-install>
           </div>
-          <aside>${facts(app, detail, tags)}</aside>
+          <aside>${facts(app, detail)}</aside>
         </div>
       </void-page>`;
   }
@@ -112,7 +108,8 @@ function scopeChecks({ verification }: CatalogApp) {
     </div>`)}</div>`;
 }
 
-function facts(app: CatalogApp, detail: AppDetail, tags: readonly string[]) {
+function facts(app: CatalogApp, detail: AppDetail) {
+  const [tags = []] = orderTags([app]);
   const { author, container } = app;
   const fact = (name: string, value: unknown) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
   /** For a value that is too long to be beside its label. */

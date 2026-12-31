@@ -21,11 +21,14 @@ function jcs(value: JsonValue): string {
 
 /**
  * The text that is hashed: the app as the catalog writes it, without what Armory adds
- * to the manifest (icon_url, verification, entry_digest and release_artifacts).
+ * to the manifest (icon_url, verification, entry_digest and release_artifacts). Empty
+ * tags are left out, unlike other empty lists, so an app without tags keeps the digest
+ * that it had before there were any.
  */
 export function canonicalEntry(app: CatalogApp): string {
   const written = toJson(CatalogAppSchema, app, WRITE_OPTIONS) as JsonObject;
-  return jcs(Object.fromEntries(Object.entries(written).filter(([key]) => PUBLISHED.has(key))));
+  const isHashed = (key: string) => PUBLISHED.has(key) && (key !== "tags" || app.tags.length > 0);
+  return jcs(Object.fromEntries(Object.entries(written).filter(([key]) => isHashed(key))));
 }
 
 export const entryDigest = async (app: CatalogApp) => `sha256:${await sha256Hex(canonicalEntry(app))}`;

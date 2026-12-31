@@ -93,6 +93,24 @@ it("edits the revision it opened, and offers the latest one after a conflict", a
   await vi.waitFor(() => { expect(page.textContent).toContain("Save revision 4"); });
 });
 
+it("submits the tags of the form as a list, and shows what is wrong with one of them", async () => {
+  history.replaceState(null, "", "/submit?edit=sub_1");
+  const calls = serve(() => [200, { submission: { id: "sub_1", status: "pending", revision: 1, app: exampleManifest() } }]);
+  const page = show("armory-submit");
+  const form = await find(page, "form");
+  const input = await find(page, "[data-field=tags]");
+  const field = input.closest("void-field");
+  expect(field?.getAttribute("label")).toBe("Tags");
+  expect(field?.hasAttribute("required")).toBe(false);
+  expect(field?.querySelector("void-field-helper")?.textContent).toBe("Optional lowercase words separated by commas, such as chat, agents");
+  type(input, "chat, Agents");
+  await vi.waitFor(() => { expect(field?.getAttribute("error")).toContain("must match"); });
+  type(input, "chat, agents");
+  await vi.waitFor(() => { expect(field?.getAttribute("error") ?? "").toBe(""); });
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => { expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { app: { ...exampleManifest(), tags: ["chat", "agents"] } } }); });
+});
+
 it("keeps blocked publishers out of the editor", async () => {
   signIn(false, true);
   const page = show("armory-submit");

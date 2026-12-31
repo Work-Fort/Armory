@@ -186,6 +186,24 @@ describe("validateManifest", () => {
     expect(toJson(CatalogAppSchema, result.app, { useProtoFieldName: true })).toEqual(exampleManifest());
   });
 
+  it("manifest_accepts_valid_optional_tags_and_rejects_invalid_or_duplicate_tags", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `tag-${String(i)}`);
+    for (const tags of [undefined, [], ["chat"], ["self-hosted", "3d", "x".repeat(32)], ten]) {
+      const result = validateManifest(withValue("tags", tags));
+      // In the order that the publisher chose.
+      expect(result.ok && result.app.tags).toEqual(tags ?? []);
+    }
+    for (const [tags, path] of [
+      ["chat", "tags"], [null, "tags"], [{}, "tags"], [[...ten, "one-more"], "tags"],
+      ...["Chat", "two words", "-chat", "a_b", "chat\n", "", " ", "x".repeat(33), "café", 1, null].map((tag) => [["ok", tag], "tags[1]"]),
+      [["chat", "agents", "chat"], "tags[2]"],
+      // The category is shown as the first tag already.
+      [["chat", exampleManifest().category], "tags[1]"],
+    ] as const) {
+      expect(errorPaths(withValue("tags", tags)), JSON.stringify(tags)).toEqual([path]);
+    }
+  });
+
   it("fills in the default health_path", () => {
     const result = validateManifest(withValue("container.health_path", undefined));
     expect(result.ok && result.app.container?.healthPath).toBe("/ui/health");
