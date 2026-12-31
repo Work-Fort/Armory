@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import "@voidable/theme";
+import "@voidable/theme/themes/aurora.css";
 import "./style.css";
 import "@voidable/ui/components/alert";
 import "@voidable/ui/components/badge";
