@@ -28,6 +28,6 @@ export const contractEntries = contract as unknown as {
 
 /** The app as its publisher hands it in. */
 export function manifestOf(app: JsonObject): JsonObject {
-  const added = ["icon_url", "verification", "entry_digest"];
+  const added = ["icon_url", "verification", "entry_digest", "release_artifacts"];
   return Object.fromEntries(Object.entries(app).filter(([key]) => !added.includes(key)));
 }

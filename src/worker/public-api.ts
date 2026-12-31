@@ -10,6 +10,7 @@ import {
 import { edgeCached, revalidate } from "./edge-cache";
 import { entryDigest } from "./entry-digest";
 import { APP_NAME, APP_NAME_MAX, CATEGORY, CATEGORY_MAX } from "./manifest";
+import { releaseBindings, selectBindings, type BindingRow } from "./release-artifacts";
 import { errorResponse, methodNotAllowed, notFound } from "./responses";
 import { publicVerifications, selectPublic, type PublicRow } from "./verification-records";
 import { catalogApp, JSON_TYPE, messageJson, readPaging, sha256Hex, type AppRow } from "./wire";
@@ -19,7 +20,7 @@ const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
 const ICON_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 3;
+const CATALOG_FORMAT = 4;
 
 const QUERY_MAX = 100;
 
@@ -111,27 +112,46 @@ async function json<Desc extends DescMessage>(
   });
 }
 
-type Verifications = ReturnType<typeof publicVerifications>;
+/** What Armory adds to apps, by the ID of the published revision that it belongs to. */
+interface Additions {
+  verifications: ReturnType<typeof publicVerifications>;
+  releases: ReturnType<typeof releaseBindings>;
+}
 
-/** A published app with its digest and what the tests of exactly its published revision found. */
-async function publishedApp(row: PublishedRow, origin: string, verifications: Verifications) {
+/** A published app with its digest, its artifacts and what the tests of exactly its published revision found. */
+async function publishedApp(row: PublishedRow, origin: string, { verifications, releases }: Additions) {
   const app = catalogApp(row, origin);
   const verification = verifications.get(row.published_revision_id);
-  return { ...app, entryDigest: await entryDigest(app), ...(verification && { verification }) };
+  const releaseArtifacts = releases.get(row.published_revision_id);
+  return {
+    ...app,
+    entryDigest: await entryDigest(app),
+    ...(verification && { verification }),
+    ...(releaseArtifacts && { releaseArtifacts }),
+  };
 }
 
-async function verificationsOf(env: Cloudflare.Env, rows: readonly PublishedRow[]) {
+/** The two queries for the revisions that some SQL lists, which `additions` reads. */
+const selectAdditions = (revisions: string) => [
+  selectPublic(`l.submission_revision_id IN (${revisions})`),
+  selectBindings(`b.status = 'active' AND b.submission_revision_id IN (${revisions})`),
+];
+
+const additions = (env: Cloudflare.Env, verified?: D1Result, released?: D1Result): Additions => ({
+  verifications: publicVerifications((verified?.results ?? []) as PublicRow[], env),
+  releases: releaseBindings((released?.results ?? []) as BindingRow[]),
+});
+
+async function additionsOf(env: Cloudflare.Env, rows: readonly PublishedRow[]) {
   const revisions = JSON.stringify(rows.map((row) => row.published_revision_id));
-  const { results } = await env.DB.prepare(
-    selectPublic("l.submission_revision_id IN (SELECT value FROM json_each(?))"),
-  )
-    .bind(revisions)
-    .all<PublicRow>();
-  return publicVerifications(results, env);
+  const [verified, released] = await env.DB.batch(
+    selectAdditions("SELECT value FROM json_each(?)").map((sql) => env.DB.prepare(sql).bind(revisions)),
+  );
+  return additions(env, verified, released);
 }
 
-const listedApp = async (row: ListedAppRow, origin: string, verifications: Verifications) => ({
-  app: await publishedApp(row, origin, verifications),
+const listedApp = async (row: ListedAppRow, origin: string, added: Additions) => ({
+  app: await publishedApp(row, origin, added),
   ownerLogin: row.owner_github_login,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -139,24 +159,22 @@ const listedApp = async (row: ListedAppRow, origin: string, verifications: Verif
 
 async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
   // One batch is one transaction, so the ETag always belongs to these apps.
-  const [meta, apps, verified] = await env.DB.batch([
+  const [meta, apps, verified, released] = await env.DB.batch([
     env.DB.prepare("SELECT updated_at, version FROM catalog_meta WHERE id = 1"),
     env.DB.prepare(
       "SELECT manifest_json, published_revision_id, icon_sha256, icon_ext FROM apps WHERE status = 'published' ORDER BY id",
     ),
-    env.DB.prepare(
-      selectPublic("l.submission_revision_id IN (SELECT published_revision_id FROM apps WHERE status = 'published')"),
-    ),
+    ...selectAdditions("SELECT published_revision_id FROM apps WHERE status = 'published'").map((sql) => env.DB.prepare(sql)),
   ]);
   const current = meta?.results[0] as { updated_at: string; version: number } | undefined;
   if (!current || !apps) throw new Error("catalog_meta has no row");
-  const verifications = publicVerifications((verified?.results ?? []) as PublicRow[], env);
+  const added = additions(env, verified, released);
   return json(
     CatalogSchema,
     {
       schemaVersion: 1,
       updatedAt: current.updated_at,
-      apps: await Promise.all((apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, verifications))),
+      apps: await Promise.all((apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, added))),
     },
     `"${String(CATALOG_FORMAT)}-${String(current.version)}"`,
   );
@@ -244,9 +262,9 @@ async function searchApps(
     ),
   ]);
   const listed = (rows?.results ?? []) as ListedAppRow[];
-  const verifications = await verificationsOf(env, listed);
+  const added = await additionsOf(env, listed);
   return json(ListAppsResponseSchema, {
-    items: await Promise.all(listed.map((row) => listedApp(row, origin, verifications))),
+    items: await Promise.all(listed.map((row) => listedApp(row, origin, added))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
@@ -260,7 +278,7 @@ async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promi
     .bind(id)
     .first<ListedAppRow>();
   if (!row) return notFound();
-  return json(GetAppResponseSchema, { app: await listedApp(row, origin, await verificationsOf(env, [row])) });
+  return json(GetAppResponseSchema, { app: await listedApp(row, origin, await additionsOf(env, [row])) });
 }
 
 async function categories(env: Cloudflare.Env): Promise<Response> {

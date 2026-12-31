@@ -5,6 +5,7 @@ import { GetAdminSubmissionResponseSchema, ListAdminSubmissionsResponseSchema } 
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
 import { Fields } from "./body";
+import { deleteDelistedManifests } from "./release-artifacts";
 import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
 import { bootstrapAdmins, type User } from "./session";
@@ -178,6 +179,13 @@ export async function approveSubmission(
            review_note = 'Another submission for this app was approved.', updated_at = ?
          WHERE app_id = (SELECT app_id FROM submissions WHERE id = ?) AND status = 'pending' AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, auditId),
+      // Before the change of the app, because it reads the old revision.
+      env.DB.prepare(
+        `UPDATE release_artifacts SET status = 'superseded', superseded_at = ?
+         WHERE status = 'active' AND submission_revision_id = (
+           SELECT a.published_revision_id FROM apps AS a JOIN submissions AS s ON s.app_id = a.id WHERE s.id = ?)
+           AND ${AUDITED}`,
+      ).bind(now, id, auditId),
       // An update keeps the owner, whoever submitted it.
       env.DB.prepare(
         `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
@@ -241,7 +249,8 @@ export async function rejectSubmission(
 /**
  * POST /api/v1/admin/apps/{id}/delist: the name stays with the owner. A pending
  * submission is rejected, because an admin who opened it before the delisting
- * could approve it without seeing the warning.
+ * could approve it without seeing the warning. The manifests of all its releases are
+ * deleted from the artifact storage, except those that another published app has.
  */
 export async function delistApp(
   request: Request,
@@ -276,11 +285,25 @@ export async function delistApp(
            review_note = 'The app was delisted.', updated_at = ?
          WHERE app_id = ? AND status = 'pending' AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, auditId),
+      env.DB.prepare(
+        `UPDATE release_artifacts SET status = 'delisted', delisted_at = ?
+         WHERE status <> 'delisted' AND submission_revision_id IN (
+           SELECT r.id FROM submission_revisions AS r JOIN submissions AS s ON s.id = r.submission_id
+           WHERE s.app_id = ?) AND ${AUDITED}`,
+      ).bind(now, id, auditId),
       bumpCatalog(env, now, auditId),
     ],
     env.DB.prepare("SELECT id FROM apps WHERE id = ?").bind(id),
   );
-  if (done) return new Response(null, { status: 204 });
+  if (done) {
+    try {
+      await deleteDelistedManifests(env, id);
+    } catch (error) {
+      // The app is delisted all the same. The cron trigger tries again.
+      console.error("the manifests of a delisted app could not be deleted", error);
+    }
+    return new Response(null, { status: 204 });
+  }
   return row ? errorResponse(409, "not_published", "the app is already delisted") : notFound();
 }
 

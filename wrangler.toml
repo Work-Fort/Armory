@@ -19,7 +19,13 @@ database_name = "armory-dev"
 database_id = "armory-local"
 migrations_dir = "migrations"
 
-# Deletes unused icons (src/worker/icons.ts), every hour.
+# Local storage of release artifacts. See env.production for the real one.
+[[r2_buckets]]
+binding = "ARTIFACTS_BUCKET"
+bucket_name = "armory-artifacts-dev"
+
+# Every hour, deletes unused icons (src/worker/icons.ts) and the manifests of
+# delisted releases that could not be deleted at once (src/worker/release-artifacts.ts).
 [triggers]
 crons = ["17 * * * *"]
 
@@ -29,6 +35,8 @@ crons = ["17 * * * *"]
 name = "armory"
 workers_dev = false
 preview_urls = false
+# None yet. Replace it with the ARTIFACTS_BUCKET binding once the bucket exists, see README.md.
+r2_buckets = []
 
 [env.production.triggers]
 crons = ["17 * * * *"]
