@@ -103,7 +103,7 @@ function scopeChecks({ verification }: CatalogApp) {
   if (!verification?.platforms.length) return "No published results";
   return html`<div class="scope-checks">${verification.platforms.map((p) => html`
     <div data-platform=${p.platform}>
-      ${`${p.platform}: `}${outcomeState(p.outcome)}${` (Scope ${p.shellVersion})`}
+      ${`${p.platform}: `}${outcomeState(p.outcome)}${` (WorkFort ${p.shellVersion})`}
       ${p.missingCoverage.length > 0 ? html`<div class="muted">${`Not covered: ${coverageLabels(p.missingCoverage)}`}</div>` : nothing}
     </div>`)}</div>`;
 }
@@ -131,10 +131,10 @@ function facts(app: CatalogApp, detail: AppDetail) {
             ${fact("Tags", html`<span class="pills tags">${tags.map(tagBadge)}</span>`)}
             ${fact("Published by", `${detail.ownerLogin} on GitHub`)}
             ${fact("Platforms", container?.platforms.join(", "))}
-            ${longFact("Scope checks", scopeChecks(app))}
+            ${longFact("WorkFort checks", scopeChecks(app))}
             ${app.minScopeVersion || app.minVoidableUi
               ? fact("Needs", html`<span class="pills">
-                  ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">Scope ${app.minScopeVersion} or later</void-badge>` : nothing}
+                  ${app.minScopeVersion ? html`<void-badge size="sm" variant="outline">WorkFort ${app.minScopeVersion} or later</void-badge>` : nothing}
                   ${app.minVoidableUi ? html`<void-badge size="sm" variant="outline">Voidable UI ${app.minVoidableUi} or later</void-badge>` : nothing}
                 </span>`)
               : nothing}

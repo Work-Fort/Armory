@@ -225,7 +225,7 @@ const userFields = (user: NamedUser, change: (user: NamedUser) => void) => html`
 const isNamed = ({ id, login }: NamedUser) => /^[1-9]\d{0,14}$/.test(id) && login !== "";
 
 export const DELIST_NOTICE =
-  "Delisting hides this app from the catalog only. Copies already installed in forts keep running, and Scope does not warn about delisted apps yet.";
+  "Delisting hides this app from the catalog only. Copies already installed in forts keep running, and WorkFort does not warn about delisted apps yet.";
 
 interface PublishedState {
   q: string;
@@ -564,8 +564,8 @@ export class RegressionsPage extends ListView<ListCandidateRegressionsResponse, 
   protected override render() {
     return html`
       <void-section gap="stack">
-        <void-field label="Scope shell version">
-          <void-input placeholder="Filter by shell version" autocomplete="off" autocapitalize="none" spellcheck="false" data-version
+        <void-field label="WorkFort version">
+          <void-input placeholder="Filter by WorkFort version" autocomplete="off" autocapitalize="none" spellcheck="false" data-version
             .value=${this.state.version}
             @void-input=${(event: Event) => {
               this.set({ version: valueOf(event) });
@@ -585,7 +585,7 @@ export class RegressionsPage extends ListView<ListCandidateRegressionsResponse, 
         ? "1 published platform build had a candidate run with no matching stable baseline."
         : `${String(n)} published platform builds had candidate runs with no matching stable baseline.`}</void-alert-description></void-alert>` : nothing}
       ${list.items.length === 0
-        ? empty("No regressions found", "Published apps that fail on a candidate Scope release appear here.")
+        ? empty("No regressions found", "Published apps that fail on a candidate WorkFort release appear here.")
         : html`
           <void-table stack hoverable aria-label="Candidate regressions">
             <table>

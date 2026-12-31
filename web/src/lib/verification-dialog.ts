@@ -120,7 +120,7 @@ export class VerificationDialog extends View<State> {
       <void-dialog size="lg" ?open=${this.verification !== undefined} @void-close=${this.close}>
         <void-dialog-title>Verification report</void-dialog-title>
         ${shown ? html`<void-dialog-description data-summary>${
-          `${shown.platform} · Scope ${verifier?.shellVersion ?? ""} (${shown.channel}) · Suite ${verifier?.suiteVersion ?? ""}`
+          `${shown.platform} · WorkFort ${verifier?.shellVersion ?? ""} (${shown.channel}) · Suite ${verifier?.suiteVersion ?? ""}`
         }</void-dialog-description>` : nothing}
         <void-dialog-body>
           ${error !== undefined

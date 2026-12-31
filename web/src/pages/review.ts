@@ -30,7 +30,7 @@ const PROMINENT: Partial<Record<string, string>> = {
   previously_delisted: "This app was delisted before",
   verification_failed: "Verification failed",
   verification_inconclusive: "Verification was inconclusive",
-  candidate_regression: "Candidate Scope regression",
+  candidate_regression: "Candidate WorkFort regression",
 };
 
 export class ReviewPage extends View<State> {
@@ -193,8 +193,8 @@ export class ReviewPage extends View<State> {
         <void-section-head>
           <h2>Verification</h2>
           <p>${results.length === 0
-            ? `No Scope verification results for revision ${revision} yet.`
-            : `Latest Scope checks for revision ${revision}. Verification does not approve an app.`}</p>
+            ? `No WorkFort verification results for revision ${revision} yet.`
+            : `Latest WorkFort checks for revision ${revision}. Verification does not approve an app.`}</p>
         </void-section-head>
         ${missing.length > 0
           ? html`<ul class="verifications muted" data-missing>${missing.map(({ message }) => html`<li>${message}</li>`)}</ul>`
@@ -203,7 +203,7 @@ export class ReviewPage extends View<State> {
           <void-table stack="48rem" aria-label="Verification">
             <table>
               <thead><tr>
-                <th data-stack="title">Platform</th><th>Channel</th><th>Result</th><th>Scope</th><th>Missing coverage</th><th>Recorded</th><th data-stack="actions">Report</th>
+                <th data-stack="title">Platform</th><th>Channel</th><th>Result</th><th>WorkFort</th><th>Missing coverage</th><th>Recorded</th><th data-stack="actions">Report</th>
               </tr></thead>
               <tbody>${results.map((result) => html`
                 <tr>
@@ -220,7 +220,7 @@ export class ReviewPage extends View<State> {
         ${verificationComparisons.length > 0 ? html`
           <div data-comparisons>
             <h3>Candidate shell checks</h3>
-            <p class="muted">Advisory checks against upcoming Scope releases. Working apps stay published.</p>
+            <p class="muted">Advisory checks against upcoming WorkFort releases. Working apps stay published.</p>
             <void-table stack="48rem" aria-label="Candidate shell checks">
               <table>
                 <thead><tr><th data-stack="title">Platform</th><th>Candidate</th><th>Baseline</th><th>Comparison</th></tr></thead>

@@ -171,7 +171,7 @@ it("says what delisting does not do, and needs a reason", async () => {
   const page = show("armory-published");
   (await find(page, "[data-delist]")).click();
   await vi.waitFor(() => { expect(page.querySelector("void-dialog")?.textContent).toContain(DELIST_NOTICE); });
-  expect(DELIST_NOTICE).toBe("Delisting hides this app from the catalog only. Copies already installed in forts keep running, and Scope does not warn about delisted apps yet.");
+  expect(DELIST_NOTICE).toBe("Delisting hides this app from the catalog only. Copies already installed in forts keep running, and WorkFort does not warn about delisted apps yet.");
   const confirm = await find(page, "[data-confirm]");
   expect(confirm.hasAttribute("disabled")).toBe(true);
   type(await find(page, "[data-reason]"), "Broken");
@@ -208,11 +208,11 @@ const textsOf = (root: Element | null | undefined, selector: string) =>
   [...(root?.querySelectorAll(selector) ?? [])].map((element) => element.textContent.replace(/\s+/g, " ").trim());
 
 it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
-  const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"] });
+  const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"], min_scope_version: "0.80.0" });
   const box = page.querySelector("aside > void-panel");
   expect(textsOf(box, "dt")).toEqual([
     "Version", "Made by", "License", "Links", "Tags",
-    "Published by", "Platforms", "Scope checks", "Needs", "Image", "Updated",
+    "Published by", "Platforms", "WorkFort checks", "Needs", "Image", "Updated",
   ]);
   const values = [...(box?.querySelectorAll("dd") ?? [])];
   expect(values.slice(0, 3).map((value) => value.textContent)).toEqual(["0.1.0", "Example Org", "Apache-2.0"]);
@@ -220,12 +220,13 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
     ["Code", "https://github.com/example-org/example-app"], ["Documentation", "https://example.org/docs"],
   ]);
   expect(textsOf(values[4], "void-badge[color=success]")).toEqual(["productivity", "notes", "agents"]);
+  expect(textsOf(values[8], "void-badge")[0]).toBe("WorkFort 0.80.0 or later");
   document.body.replaceChildren();
 
   // Without the optional facts and tags.
   const plain = await detailOf({ min_scope_version: undefined, min_voidable_ui: undefined });
   expect(textsOf(plain, "aside dt")).toEqual([
-    "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "Scope checks", "Image", "Updated",
+    "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "WorkFort checks", "Image", "Updated",
   ]);
   expect(textsOf(plain, "aside .tags void-badge")).toEqual(["productivity"]);
 });
