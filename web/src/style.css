@@ -207,7 +207,7 @@ void-alert-description ul {
 
 /* As for .checks: never more than four cards in a row. A few of them keep the size of a card. */
 .catalog-main void-card-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(max(16rem, 21%), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(max(18rem, 21%), 100%), 1fr));
 }
 
 .result-count {
@@ -215,38 +215,77 @@ void-alert-description ul {
   color: var(--void-color-text-secondary);
 }
 
-.app-card void-card-header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--void-space-3);
-  padding-block: var(--void-space-3);
-  align-items: center;
+/* One surface without a line under the header: what the app is on top, and the version and tags at the bottom. */
+.app-card {
+  --void-card-header-rule: none;
 }
 
-.app-card void-card-header .app-icon {
+.app-card void-card-header {
+  display: grid;
+  grid-template: auto 1fr / auto minmax(0, 1fr);
+  gap: var(--void-space-1) var(--void-space-4);
+  align-items: start;
+  padding-block: var(--void-space-5) 0;
+}
+
+.app-card .app-icon {
   grid-row: span 2;
+  width: 3rem;
+  height: 3rem;
 }
 
 .app-card void-card-title {
-  align-self: end;
+  font-size: var(--void-text-md);
   overflow-wrap: anywhere;
 }
 
 .app-card void-card-description {
-  align-self: start;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.app-card-tagline {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  min-height: 2lh;
-  margin: 0 0 var(--void-space-3);
+  margin: 0;
+  font-size: var(--void-type-body-size);
+}
+
+.app-card void-card-body {
+  display: grid;
+  align-content: end;
+  gap: var(--void-space-3);
+  padding-block: var(--void-space-5);
+}
+
+.app-card-meta {
+  margin: 0;
+  color: var(--void-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* As tall as the button, so that the rows line up with or without it. */
+.app-card void-card-body > .pills {
+  margin: 0;
+  min-height: var(--void-control-height-sm);
+}
+
+.app-card void-badge {
+  background: var(--void-color-success-subtle);
+}
+
+/* The link of the title covers the card. The button and its list are above it. */
+.more-tags {
+  position: relative;
+  z-index: 1;
+}
+
+.more-tags void-popover-content {
+  max-width: 18rem;
+  cursor: auto;
+}
+
+.more-tags ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* App page */

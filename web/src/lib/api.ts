@@ -67,8 +67,18 @@ export async function call<Desc extends DescMessage>(
   path: string,
   options: RequestOptions = {},
 ): Promise<MessageShape<Desc>> {
+  return (await callWithJson(schema, path, options)).message;
+}
+
+/** As `call`, with the JSON too, for the fields that this version of @workfort/proto doesn't know. */
+export async function callWithJson<Desc extends DescMessage>(
+  schema: Desc,
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ message: MessageShape<Desc>; json: JsonValue }> {
   const response = await send(path, options);
-  return fromWireJson(schema, (await response.json()) as JsonValue);
+  const json = (await response.json()) as JsonValue;
+  return { message: fromWireJson(schema, json), json };
 }
 
 /** Sends a request whose answer has no body. */

@@ -15,6 +15,7 @@ import "@voidable/ui/components/input";
 import "@voidable/ui/components/nav-bar";
 import "@voidable/ui/components/pagination";
 import "@voidable/ui/components/panel";
+import "@voidable/ui/components/popover";
 import "@voidable/ui/components/segmented-control";
 import "@voidable/ui/components/select";
 import "@voidable/ui/components/spinner";
