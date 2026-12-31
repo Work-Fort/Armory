@@ -63,12 +63,6 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
 const done = () => new Response(null, { status: 204 });
 const configuredAdmin = (detail: string) => errorResponse(409, "bootstrap_admin", detail);
 
-/** Refuses admins from the table, so that a stolen account of theirs can't make more admins. */
-const refuseUnlessConfigured = (env: Cloudflare.Env, admin: User) =>
-  bootstrapAdmins(env).includes(admin.id)
-    ? undefined
-    : errorResponse(403, "not_bootstrap_admin", "only admins from the configuration may add or remove admins");
-
 /** One page of a list. `body` writes the response from its rows. */
 async function listPage(
   request: Request,
@@ -129,8 +123,6 @@ const listAdmins = (request: Request, env: Cloudflare.Env) =>
 
 /** POST /api/v1/admin/admins */
 async function addAdmin(request: Request, env: Cloudflare.Env, admin: User): Promise<Response> {
-  const refused = refuseUnlessConfigured(env, admin);
-  if (refused) return refused;
   const fields = await Fields.read(request, ["github_user_id", "github_login"]);
   if (fields instanceof Response) return fields;
   const user = await namedUser(env, fields);
@@ -167,8 +159,6 @@ async function addAdmin(request: Request, env: Cloudflare.Env, admin: User): Pro
 
 /** DELETE /api/v1/admin/admins/{github_user_id} */
 async function removeAdmin(env: Cloudflare.Env, admin: User, id: number): Promise<Response> {
-  const refused = refuseUnlessConfigured(env, admin);
-  if (refused) return refused;
   if (bootstrapAdmins(env).includes(id)) return configuredAdmin("only the configuration can remove this admin");
   return removeUser(env, admin, id, "remove_admin", "admins", "json_object('github_login', github_login)");
 }

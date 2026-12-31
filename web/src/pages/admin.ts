@@ -390,9 +390,9 @@ abstract class UserListView<List extends Page, State extends ListState<List> & U
   }
 }
 
-export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListAdminsResponse> & UserListState & { bootstrap: boolean }> {
-  protected state: ListState<ListAdminsResponse> & UserListState & { bootstrap: boolean } = {
-    user: { id: "", login: "" }, reason: "", busy: false, bootstrap: false,
+export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListAdminsResponse> & UserListState> {
+  protected state: ListState<ListAdminsResponse> & UserListState = {
+    user: { id: "", login: "" }, reason: "", busy: false,
   };
 
   override connectedCallback(): void {
@@ -400,12 +400,8 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
     document.title = "Admins | Armory moderation";
   }
 
-  protected async fetchPage(page: number) {
-    const list = await call(ListAdminsResponseSchema, `/api/v1/admin/admins${query({ page, limit: LIMIT })}`, { signal: this.signal });
-    // The configured admins come first, so the first page tells what the caller is.
-    const own = list.items.find(({ githubUserId }) => githubUserId === session.user?.githubUserId);
-    if (own) this.set({ bootstrap: own.isBootstrap });
-    return list;
+  protected fetchPage(page: number) {
+    return call(ListAdminsResponseSchema, `/api/v1/admin/admins${query({ page, limit: LIMIT })}`, { signal: this.signal });
   }
 
   private readonly add = (event: Event) => {
@@ -420,31 +416,26 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
   };
 
   protected override render() {
-    const { user, busy, bootstrap, list } = this.state;
+    const { user, busy } = this.state;
     return html`
       <void-section gap="stack">
-        ${!list ? nothing : bootstrap
-          ? html`
-            <form class="add-user" data-add-admin @submit=${this.add}>
-              ${userFields(user, (next) => { this.set({ user: next }); })}
-              <void-button type="submit" variant="filled" ?disabled=${busy || !isNamed(user)}>Add admin</void-button>
-            </form>`
-          : html`<void-alert data-read-only><void-alert-description>
-              Only admins from Armory's configuration can add or remove admins. You can see the list.
-            </void-alert-description></void-alert>`}
+        <form class="add-user" data-add-admin @submit=${this.add}>
+          ${userFields(user, (next) => { this.set({ user: next }); })}
+          <void-button type="submit" variant="filled" ?disabled=${busy || !isNamed(user)}>Add admin</void-button>
+        </form>
         ${this.renderActionError()}
         ${this.renderPage()}
       </void-section>`;
   }
 
   protected renderList(list: ListAdminsResponse) {
-    const { bootstrap, busy } = this.state;
+    const { busy } = this.state;
     const remove = ({ githubUserId }: AdminEntry) => () =>
       void this.change(() => run(`/api/v1/admin/admins/${String(githubUserId)}`, { method: "DELETE" }));
     return html`
       <void-table stack aria-label="Admins">
         <table>
-          <thead><tr><th data-stack="title">GitHub login</th><th>User ID</th><th>Added</th><th data-stack="actions">${bootstrap ? "Actions" : "Source"}</th></tr></thead>
+          <thead><tr><th data-stack="title">GitHub login</th><th>User ID</th><th>Added</th><th data-stack="actions">Actions</th></tr></thead>
           <tbody>
             ${list.items.map((item) => html`
               <tr>
@@ -453,9 +444,7 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
                 <td>${item.isBootstrap ? "From the configuration" : date(item.createdAt)}</td>
                 <td>${item.isBootstrap
                   ? html`<void-badge size="sm" variant="outline">Configured</void-badge>`
-                  : bootstrap
-                    ? html`<void-button size="sm" color="error" data-remove ?disabled=${busy} @click=${remove(item)}>Remove</void-button>`
-                    : html`<void-badge size="sm">Added</void-badge>`}</td>
+                  : html`<void-button size="sm" color="error" data-remove ?disabled=${busy} @click=${remove(item)}>Remove</void-button>`}</td>
               </tr>`)}
           </tbody>
         </table>
