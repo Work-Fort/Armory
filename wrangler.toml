@@ -24,8 +24,9 @@ migrations_dir = "migrations"
 binding = "ARTIFACTS_BUCKET"
 bucket_name = "armory-artifacts-dev"
 
-# Every hour, deletes unused icons (src/worker/icons.ts) and the manifests of
-# delisted releases that could not be deleted at once (src/worker/release-artifacts.ts).
+# Every hour, deletes unused icons (src/worker/icons.ts), the manifests of delisted
+# releases that could not be deleted at once, and the artifacts that only releases
+# have that were superseded or delisted 30 days ago (src/worker/release-artifacts.ts).
 [triggers]
 crons = ["17 * * * *"]
 

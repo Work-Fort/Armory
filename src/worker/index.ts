@@ -3,7 +3,7 @@ import { health } from "./health";
 import { deleteUnusedIcons, iconPreview } from "./icons";
 import { publicApi } from "./public-api";
 import { privateApi } from "./private-api";
-import { deleteDelistedManifests, releaseArtifactsApi } from "./release-artifacts";
+import { deleteDelistedManifests, deleteExpiredObjects, releaseArtifactsApi } from "./release-artifacts";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
 import { verificationsApi } from "./verifications";
 
@@ -55,8 +55,10 @@ export default {
 
   /** Runs every hour: see the crons in wrangler.toml. */
   async scheduled(_controller, env) {
-    // Neither may keep the other from running.
-    const results = await Promise.allSettled([deleteUnusedIcons(env), deleteDelistedManifests(env)]);
+    // None may keep the others from running.
+    const results = await Promise.allSettled([
+      deleteUnusedIcons(env), deleteDelistedManifests(env), deleteExpiredObjects(env),
+    ]);
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   },
