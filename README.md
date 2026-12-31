@@ -208,7 +208,7 @@ Verification has its own, set the same way:
 Release artifacts have their own too, all optional:
 
 - `ARTIFACT_PUBLISH_TOKENS` (secret): the bearer tokens that may register artifacts, separated by commas. Without any, only admins can.
-- `ARTIFACTS_BUCKET`: the R2 bucket, bound with `[[env.production.r2_buckets]]` in `wrangler.toml`, in place of `r2_buckets = []`, once it exists. Without it, no artifact is deleted until it is bound.
+- `ARTIFACTS_BUCKET`: the R2 bucket `armory-artifacts`, bound with `[[env.production.r2_buckets]]` in `wrangler.toml`. The bucket must exist before a deploy. It and its public domain are managed in `workfort-infrastructure` (`pulumi/cloudflare-main`). In production, `artifact_base_url` is `https://artifacts.apps.workfort.dev/v1`. Without the binding, no artifact is ever deleted.
 - `ARTIFACT_PURGE_ZONE_ID` and `ARTIFACT_PURGE_API_TOKEN` (secret): the Cloudflare zone of the artifacts' domain, and a token that may only purge its cache. Without them, the edge cache can keep serving the manifests of a delisted app.
 
 ## License
