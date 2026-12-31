@@ -21,12 +21,9 @@ armory-install {
   gap: var(--void-gap-section);
 }
 
-/* In line with the wide pages. */
+/* In line with the full-width pages. */
 void-shell > void-nav-bar {
-  padding-inline: max(
-    var(--void-gutter),
-    calc((100% - var(--void-measure-page) * 1.3334) / 2 + var(--void-gutter))
-  );
+  padding-inline: var(--void-gutter);
 }
 
 .admin-nav {
@@ -71,6 +68,13 @@ void-shell > void-nav-bar {
 .mono,
 code {
   font-family: var(--void-font-mono);
+}
+
+/* Long text keeps a comfortable line on a full-width page. */
+.prewrap,
+.steps,
+.review-note {
+  max-width: calc(var(--void-measure) * 1.25);
 }
 
 .prewrap {
@@ -165,10 +169,21 @@ void-alert-description ul {
   overflow-y: auto;
 }
 
-.catalog-side a {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--void-space-3);
+.category-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.catalog-side [aria-current="page"] .category-icon {
+  color: var(--void-color-success);
+}
+
+.category-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .count {
@@ -188,6 +203,11 @@ void-alert-description ul {
 
 .catalog-category {
   display: none;
+}
+
+/* As for .checks: never more than four cards in a row. A few of them keep the size of a card. */
+.catalog-main void-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(max(16rem, 21%), 100%), 1fr));
 }
 
 .result-count {

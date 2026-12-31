@@ -10,7 +10,7 @@ import { ApiError, call } from "../lib/api";
 import { diffApps, type DiffRow } from "../lib/diff";
 import "../lib/verification-dialog";
 import {
-  appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusBadge, valueOf, View,
+  appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState, valueOf, View,
 } from "../lib/view";
 
 interface State {
@@ -141,7 +141,7 @@ export class ReviewPage extends View<State> {
                 (ID ${String(submission.submitterGithubId)}), updated ${date(submission.updatedAt, { time: true })}
               </p>
             </div>
-            ${statusBadge(submission.status)}
+            ${statusState(submission.status)}
           </div>
           ${notice ? html`
             <void-alert color=${notice.color} data-notice>

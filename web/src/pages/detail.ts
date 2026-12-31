@@ -53,7 +53,7 @@ export class DetailPage extends View<{ detail?: AppDetail; error?: string | unde
     if (error !== undefined) return html`<void-page>${failure(error, () => void this.load())}</void-page>`;
     if (!detail || !app) return html`<void-page>${loading("the app")}</void-page>`;
     return html`
-      <void-page width="wide">
+      <void-page width="full">
         <void-page-head>
           <a class="back" href="/">All apps</a>
           <div class="detail-title">

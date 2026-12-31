@@ -14,7 +14,7 @@ import {
 import { call, query, run } from "../lib/api";
 import { overflowMenu, pillRow } from "../lib/overflow";
 import { session } from "../lib/session";
-import { appIcon, comparisonBadge, date, empty, failure, loading, pager, signInButton, statusBadge, valueOf, View } from "../lib/view";
+import { appIcon, comparisonBadge, date, empty, failure, loading, pager, signInButton, statusState, valueOf, View } from "../lib/view";
 import { shellResult } from "./review";
 
 const LIMIT = 25;
@@ -40,7 +40,7 @@ export function adminPage(path: string): TemplateResult {
   const [, id] = /^\/admin\/submissions\/([\w-]+)$/.exec(path) ?? [];
   const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === path || (href === "/admin" && id !== undefined) }));
   return html`
-    <void-page width="wide">
+    <void-page width="full">
       <void-page-head>
         <h1>Moderation</h1>
       </void-page-head>
@@ -318,7 +318,7 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
                 <td class="nowrap">${date(updatedAt)}</td>
                 <td>
                   ${this.state.delisted.has(app.id)
-                    ? statusBadge("delisted")
+                    ? statusState("delisted")
                     : html`<void-actions>
                         <void-button size="sm" variant="ghost" @click=${open("transfer", app)}>Transfer</void-button>
                         <void-button size="sm" color="error" data-delist=${app.id} @click=${open("delist", app)}>Delist</void-button>
