@@ -107,14 +107,26 @@ export const statusState = (status: string) => {
   return html`<void-state color=${color}>${status}</void-state>`;
 };
 
-const badge = (labels: Record<string, readonly [label: string, color: string]>, value: string, unknown: string) => {
-  const [label, color] = (Object.hasOwn(labels, value) ? labels[value] : undefined) ?? [unknown, "default"];
+type Labels = Record<string, readonly [label: string, color: string]>;
+
+const labelOf = (labels: Labels, value: string) =>
+  (Object.hasOwn(labels, value) ? labels[value] : undefined) ?? (["Unknown", "default"] as const);
+
+const badge = (labels: Labels, value: string) => {
+  const [label, color] = labelOf(labels, value);
   return html`<void-badge size="sm" color=${color}>${label}</void-badge>`;
 };
 
 /** How a verification went. An outcome that this page doesn't know is no pass. */
-export const outcomeBadge = (outcome: string) =>
-  badge({ passed: ["Passed", "success"], failed: ["Failed", "error"], inconclusive: ["Inconclusive", "warning"] }, outcome, "Unknown");
+const OUTCOMES: Labels = { passed: ["Passed", "success"], failed: ["Failed", "error"], inconclusive: ["Inconclusive", "warning"] };
+
+export const outcomeBadge = (outcome: string) => badge(OUTCOMES, outcome);
+
+/** The same as a dot and the word, for the app page. */
+export const outcomeState = (outcome: string) => {
+  const [label, color] = labelOf(OUTCOMES, outcome);
+  return html`<void-state color=${color}>${label}</void-state>`;
+};
 
 /** How a candidate shell did in comparison with the stable one. */
 export const comparisonBadge = (result: string) =>
@@ -127,7 +139,6 @@ export const comparisonBadge = (result: string) =>
       not_compared: ["Not compared", "default"],
     },
     result,
-    "Unknown",
   );
 
 const COVERAGE_LABELS: Record<string, string> = {

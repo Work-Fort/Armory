@@ -16,9 +16,11 @@ armory-review {
   display: block;
 }
 
+/* The sections of the app page, closer together than on other pages. */
+.detail-main,
 armory-install {
   display: grid;
-  gap: var(--void-gap-section);
+  gap: var(--void-space-12);
 }
 
 /* In line with the full-width pages. */
@@ -194,7 +196,7 @@ armory-catalog void-page-head > p {
 
 .catalog-main {
   display: grid;
-  gap: var(--void-gap-inside);
+  gap: var(--void-space-6);
 }
 
 .catalog-search {
@@ -339,8 +341,6 @@ armory-catalog void-page-head > p {
 }
 
 .detail-main {
-  display: grid;
-  gap: var(--void-gap-section);
   min-width: 0;
 }
 
@@ -366,7 +366,9 @@ armory-catalog void-page-head > p {
   padding-block-start: 0;
 }
 
-.facts > dl > div:last-child {
+/* The gap to the next section is below the last command, without the padding of its row. */
+.facts > dl > div:last-child,
+.commands > dl > div:last-child {
   padding-block-end: 0;
 }
 

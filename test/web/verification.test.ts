@@ -83,6 +83,17 @@ describe("the app page", () => {
     expect(textOf(fact)).not.toMatch(/safe/i);
   });
 
+  it("scope_checks_render_outcomes_as_void_state", async () => {
+    const outcomes = ["passed", "failed", "inconclusive", "pending"];
+    serve(() => [200, listed({ platforms: outcomes.map((outcome) => ({ platform: `linux/${outcome}`, outcome, shell_version: "0.80.0" })) })]);
+    const fact = await factOf();
+    expect([...(fact?.querySelectorAll("[data-platform] > void-state") ?? [])].map((state) => [textOf(state), state.getAttribute("color")])).toEqual([
+      // An outcome that the page doesn't know is no pass.
+      ["Passed", "success"], ["Failed", "error"], ["Inconclusive", "warning"], ["Unknown", "default"],
+    ]);
+    expect(fact?.querySelector("void-badge")).toBeNull();
+  });
+
   it("says when there are no results", async () => {
     serve(() => [200, listed()]);
     expect(textOf(await factOf())).toBe("No published results");

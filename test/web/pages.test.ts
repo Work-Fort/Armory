@@ -12,6 +12,7 @@ import "../../web/src/pages/catalog";
 import "../../web/src/pages/detail";
 import "../../web/src/pages/mine";
 import "../../web/src/pages/submit";
+import css from "../../web/src/style.css?raw";
 import { exampleManifest } from "../fixtures/example-app";
 import { exampleApp, find, serve, show, type } from "./setup";
 
@@ -313,5 +314,30 @@ it("catalog_result_count_hidden_on_unfiltered_all_apps_and_shown_when_filtered",
     history.replaceState(null, "", "/");
     router.dispatchEvent(new Event("change"));
     await vi.waitFor(() => { expect(page.querySelector(".result-count"), `after ${search}`).toBeNull(); });
+  }
+});
+
+it("catalog_and_detail_spacing_match_approved_sizes", async () => {
+  const style = document.createElement("style");
+  // The theme's default sizes, and the ones that these gaps had before.
+  style.textContent = `:root { --void-space-6: 24px; --void-space-12: 48px; --void-gap-inside: 16px; --void-gap-section: 79px; }
+    ${css}`;
+  document.head.append(style);
+  try {
+    const gapOf = async (page: HTMLElement, selector: string) => getComputedStyle(await find(page, selector)).gap;
+    serve(({ path }) => [200, path.includes("categories")
+      ? { categories: [] }
+      : path.startsWith("/api/v1/apps/") ? { app: listed() } : { items: [listed()], total: 1, page: 1, limit: 24 }]);
+
+    const catalog = show("armory-catalog");
+    await find(catalog, ".catalog-main > .catalog-search + void-card-grid");
+    expect(await gapOf(catalog, ".catalog-main")).toBe("24px");
+
+    const detail = show("armory-detail", { app: "example-app" });
+    await find(detail, ".detail-main > armory-install > void-section");
+    expect(await gapOf(detail, ".detail-main")).toBe("48px");
+    expect(await gapOf(detail, "armory-install")).toBe("48px");
+  } finally {
+    style.remove();
   }
 });
