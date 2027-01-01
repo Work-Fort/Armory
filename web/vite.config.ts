@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     // Inlined assets become data: URLs, which the CSP blocks.
     assetsInlineLimit: 0,
+    // Vite's default, lightningcss, is not installed because of its license.
+    cssMinify: "esbuild",
   },
   server: {
     // `vite web` for hot reload, next to `mise run dev` for the API.
