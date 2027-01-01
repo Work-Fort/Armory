@@ -41,7 +41,7 @@ export class ReviewPage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Review | Armory moderation";
+    document.title = "Review | WorkFort Apps moderation";
     void this.load();
   }
 

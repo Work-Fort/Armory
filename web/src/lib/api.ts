@@ -38,7 +38,7 @@ async function send(path: string, { method = "GET", json, body, signal }: Reques
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new ApiError(0, "network", "Armory could not be reached. Check your connection and try again.");
+    throw new ApiError(0, "network", "WorkFort Apps could not be reached. Check your connection and try again.");
   }
   if (!response.ok) throw await problem(response);
   return response;
@@ -58,7 +58,7 @@ async function problem(response: Response): Promise<ApiError> {
   } catch {
     // Not a Problem, such as an error page of the network in between.
   }
-  return new ApiError(response.status, "unknown", `Armory answered with status ${String(response.status)}.`);
+  return new ApiError(response.status, "unknown", `WorkFort Apps answered with status ${String(response.status)}.`);
 }
 
 /** Sends a request and reads the message it answers with. */

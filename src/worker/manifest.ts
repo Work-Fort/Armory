@@ -311,11 +311,11 @@ export function validateManifest(
   const app = c.object(input, "", [...MANIFEST_KEYS.app, "icon_url", "verification", "entry_digest", "release_artifacts"]);
   if (!app) return { ok: false, errors: c.errors };
   if (app.icon_url !== undefined) {
-    c.fail("icon_url", "is not accepted: upload an icon to Armory instead");
+    c.fail("icon_url", "is not accepted: upload an icon instead");
   }
   // Whatever their value: ProtoJSON would read null as absent.
   for (const key of ["verification", "entry_digest", "release_artifacts"]) {
-    if (Object.hasOwn(app, key)) c.fail(key, "is not accepted: only Armory writes it");
+    if (Object.hasOwn(app, key)) c.fail(key, "is not accepted: this field is set automatically");
   }
 
   const name = c.text(app, "name", "", { max: APP_NAME_MAX, check: matches(APP_NAME) });

@@ -196,7 +196,7 @@ describe("the regressions page", () => {
     expect(textOf(await find(root, "[data-not-compared]"))).toBe(text);
     expect(textOf(root.querySelector(".empty-title"))).toBe("No regressions found");
     expect(textOf(root.querySelector("void-empty p"))).toBe("Published apps that fail on a candidate WorkFort release appear here.");
-    expect(document.title).toBe("Regressions | Armory moderation");
+    expect(document.title).toBe("Regressions | WorkFort Apps moderation");
     expect(textOf(root.querySelector("[aria-current=page]"))).toBe("Regressions");
   });
 

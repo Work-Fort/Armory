@@ -53,7 +53,7 @@ export class SubmitPage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Submit an app | WorkFort Armory";
+    document.title = "Submit an app | WorkFort Apps";
     void this.load();
   }
 
@@ -161,7 +161,7 @@ export class SubmitPage extends View<State> {
           <p>
             ${editing
               ? `Saving replaces revision ${String(editing.revision)} with revision ${String(editing.revision + 1)} in the review queue.`
-              : "An Armory admin reviews every submission before it appears in the catalog."}
+              : "An admin reviews every submission before it appears in the catalog."}
           </p>
         </void-page-head>
         ${gate ?? (loadError !== undefined

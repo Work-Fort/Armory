@@ -35,7 +35,7 @@ export class CatalogPage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "WorkFort Armory";
+    document.title = "WorkFort Apps";
     router.addEventListener("change", this.reload);
     void this.load();
     // The page works without the list of categories.
@@ -107,7 +107,7 @@ export class CatalogPage extends View<State> {
       <void-page width="full">
         <void-page-head>
           <h1>Apps for your fort</h1>
-          <p>Browse reviewed container apps, then install them from the App Store in WorkFort.</p>
+          <p>Browse reviewed container apps, then install them from Apps in WorkFort.</p>
         </void-page-head>
         <div class="catalog">
           <aside class="catalog-side">

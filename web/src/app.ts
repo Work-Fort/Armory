@@ -75,7 +75,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     return html`
       <void-shell>
         <void-nav-bar sticky aria-label="Primary" ?data-one-line=${user !== undefined}>
-          <void-brand><a href="/">WorkFort Armory</a></void-brand>
+          <void-brand><a href="/">WorkFort Apps</a></void-brand>
           <void-nav-links>
             ${links.map(({ href, label, current }) => html`<a href=${href} aria-current=${current ? "page" : nothing}>${label}</a>`)}
           </void-nav-links>
