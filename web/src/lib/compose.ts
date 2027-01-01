@@ -101,9 +101,9 @@ export function composeFile(app: CatalogApp, inputs: DeployInputs): string {
     if (source) mounts.push(`      - ${quoted(`${source}:${mountPath}${readOnly ? ":ro" : ""}`)}`);
   }
   return [
-    `# ${oneLine(app.label)} ${oneLine(app.version)} (${app.name}) from WorkFort Armory.`,
+    `# ${oneLine(app.label)} ${oneLine(app.version)} (${app.name}) from WorkFort Apps.`,
     "# Start it with `docker compose up -d`, then register it with your fort:",
-    `# App Store > Add custom app, URL http://<this-host>:${String(port)}`,
+    `# Apps > Add custom app, URL http://<this-host>:${String(port)}`,
     "services:",
     `  ${app.name}:`,
     `    image: ${quoted(image)}`,

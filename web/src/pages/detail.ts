@@ -42,7 +42,7 @@ export class DetailPage extends View<DetailState> {
         const path = `/api/v1/apps/${encodeURIComponent(this.app)}`;
         const { app: detail } = await call(GetAppResponseSchema, path, { signal: this.signal });
         if (!detail?.app) throw new Error("The answer has no app.");
-        document.title = `${detail.app.label} | WorkFort Armory`;
+        document.title = `${detail.app.label} | WorkFort Apps`;
         this.set({ detail });
       },
       (message, error) => {
@@ -210,12 +210,12 @@ export class InstallPanel extends View<InstallState> {
       <void-section gap="stack">
         <void-section-head><h2>Install in WorkFort</h2></void-section-head>
         <ol class="steps">
-          <li>Open WorkFort and go to <strong>App Store</strong>.</li>
+          <li>Open WorkFort and go to <strong>Apps</strong>.</li>
           <li>Find <strong>${app.label}</strong> and select Install.</li>
         </ol>
         <div class="copy-row">
           <div>
-            <span class="muted">If your App Store does not list Armory apps, add this catalog URL to it:</span>
+            <span class="muted">If Apps does not list these apps, add this catalog URL:</span>
             <code data-catalog-url>${catalogUrl}</code>
           </div>
           <armory-copy .text=${catalogUrl} label="Copy URL"></armory-copy>

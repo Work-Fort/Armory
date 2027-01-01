@@ -250,27 +250,45 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
 
 it("detail_page_title_uses_pipe_separator", async () => {
   await detailOf({ label: "Uplink" });
-  expect(document.title).toBe("Uplink | WorkFort Armory");
+  expect(document.title).toBe("Uplink | WorkFort Apps");
 });
 
 it("other_page_titles_use_pipe_separator", () => {
   signIn(true);
   serve(() => [200, { items: [], total: 0, page: 1, limit: 24 }]);
   const titles = {
-    "armory-submit": "Submit an app | WorkFort Armory",
-    "armory-mine": "My submissions | WorkFort Armory",
-    "armory-queue": "Submissions | Armory moderation",
-    "armory-published": "Published apps | Armory moderation",
-    "armory-admins": "Admins | Armory moderation",
-    "armory-blocked": "Blocked publishers | Armory moderation",
-    "armory-regressions": "Regressions | Armory moderation",
-    "armory-audit": "Audit log | Armory moderation",
-    "armory-review": "Review | Armory moderation",
+    "armory-submit": "Submit an app | WorkFort Apps",
+    "armory-mine": "My submissions | WorkFort Apps",
+    "armory-queue": "Submissions | WorkFort Apps moderation",
+    "armory-published": "Published apps | WorkFort Apps moderation",
+    "armory-admins": "Admins | WorkFort Apps moderation",
+    "armory-blocked": "Blocked publishers | WorkFort Apps moderation",
+    "armory-regressions": "Regressions | WorkFort Apps moderation",
+    "armory-audit": "Audit log | WorkFort Apps moderation",
+    "armory-review": "Review | WorkFort Apps moderation",
   };
   for (const [tag, title] of Object.entries(titles)) {
     show(tag, tag === "armory-review" ? { submission: "sub_1" } : {});
     expect(document.title, tag).toBe(title);
   }
+});
+
+it("catalog_and_detail_copy_use_the_display_names", async () => {
+  const oldNames = /Armory|App Store/;
+  const detail = await detailOf();
+  await vi.waitFor(() => { expect(detail.textContent).toContain("from WorkFort Apps."); });
+  expect(detail.textContent).toContain("Open WorkFort and go to Apps.");
+  expect(detail.textContent).not.toMatch(oldNames);
+  expect(document.title).not.toMatch(oldNames);
+  document.body.replaceChildren();
+
+  history.replaceState(null, "", "/");
+  serve(({ path }) => [200, path.includes("categories") ? { categories: [] } : { items: [listed()], total: 1, page: 1, limit: 24 }]);
+  const catalog = show("armory-catalog");
+  await find(catalog, "void-card-title");
+  expect(catalog.textContent).toContain("install them from Apps in WorkFort.");
+  expect(catalog.textContent).not.toMatch(oldNames);
+  expect(document.title).toBe("WorkFort Apps");
 });
 
 it("detail_page_omits_commands_section_when_empty", async () => {

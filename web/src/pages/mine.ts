@@ -24,7 +24,7 @@ export class MinePage extends View<State> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "My submissions | WorkFort Armory";
+    document.title = "My submissions | WorkFort Apps";
     void this.load(1);
   }
 

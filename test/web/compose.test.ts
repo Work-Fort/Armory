@@ -25,9 +25,9 @@ it("starts with generated secrets and the defaults, and tells what is missing", 
 
 it("writes a Compose file without any secret in it", () => {
   const inputs = { env: { SIGNING_KEY: "hunter2" }, binds: { library: "/srv/$books" } };
-  expect(composeFile(app, inputs)).toBe(`# Example App 0.1.0 (example-app) from WorkFort Armory.
+  expect(composeFile(app, inputs)).toBe(`# Example App 0.1.0 (example-app) from WorkFort Apps.
 # Start it with \`docker compose up -d\`, then register it with your fort:
-# App Store > Add custom app, URL http://<this-host>:8080
+# Apps > Add custom app, URL http://<this-host>:8080
 services:
   example-app:
     image: "ghcr.io/example-org/example-app:0.1.0@${DIGEST}"

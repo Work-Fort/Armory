@@ -164,7 +164,7 @@ export function publisherGate(purpose: string): TemplateResult | undefined {
     return html`<void-alert color="error" data-blocked>
       <void-alert-title>This account may not publish</void-alert-title>
       <void-alert-description>
-        An Armory admin blocked ${session.user.githubLogin} from publishing. You can still browse and install apps.
+        An admin blocked ${session.user.githubLogin} from publishing. You can still browse and install apps.
       </void-alert-description>
     </void-alert>`;
   }

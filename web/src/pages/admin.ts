@@ -35,7 +35,7 @@ const SECTIONS = [
 export function adminPage(path: string): TemplateResult {
   if (!session.known) return html`<void-page>${loading("your account")}</void-page>`;
   if (!session.user?.isAdmin) {
-    return html`<void-page>${empty("Admins only", "This part of Armory is for its admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
+    return html`<void-page>${empty("Admins only", "This page is for WorkFort Apps admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
   }
   const [, id] = /^\/admin\/submissions\/([\w-]+)$/.exec(path) ?? [];
   const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === path || (href === "/admin" && id !== undefined) }));
@@ -149,7 +149,7 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Submissions | Armory moderation";
+    document.title = "Submissions | WorkFort Apps moderation";
   }
 
   protected fetchPage(page: number) {
@@ -248,7 +248,7 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Published apps | Armory moderation";
+    document.title = "Published apps | WorkFort Apps moderation";
   }
 
   protected fetchPage(page: number) {
@@ -397,7 +397,7 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Admins | Armory moderation";
+    document.title = "Admins | WorkFort Apps moderation";
   }
 
   protected fetchPage(page: number) {
@@ -465,7 +465,7 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Blocked publishers | Armory moderation";
+    document.title = "Blocked publishers | WorkFort Apps moderation";
   }
 
   protected fetchPage(page: number) {
@@ -537,7 +537,7 @@ export class RegressionsPage extends ListView<ListCandidateRegressionsResponse, 
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Regressions | Armory moderation";
+    document.title = "Regressions | WorkFort Apps moderation";
   }
 
   override disconnectedCallback(): void {
@@ -606,7 +606,7 @@ export class AuditPage extends ListView<ListAuditLogResponse> {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.title = "Audit log | Armory moderation";
+    document.title = "Audit log | WorkFort Apps moderation";
   }
 
   protected fetchPage(page: number) {
