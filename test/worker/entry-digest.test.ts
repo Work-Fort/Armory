@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import worker from "../../src/worker/index";
 import { contractEntries, goldenEntries, manifestOf } from "../fixtures/catalog-entry-vectors";
 import { exampleManifest } from "../fixtures/example-app";
-import { addAdmin, ORIGIN, send, signIn } from "./client";
+import { addAccount, addAdmin, ORIGIN, send, signIn } from "./client";
 import { addScan } from "./scans";
 import { publicAnswers, publicDigests } from "./public";
 
@@ -42,10 +42,12 @@ it("public_answers_match_the_golden_endpoint_samples", async () => {
   const { app, owner_login, created_at, updated_at } = (samples.get_app_response as {
     app: { app: JsonObject; owner_login: string; created_at: string; updated_at: string };
   }).app;
+  await addAccount(1, owner_login);
+  await env.DB.exec("UPDATE accounts SET handle = NULL");
   const icon = /^(https:.*)\/icons\/([0-9a-f]{64})\.png$/.exec(app.icon_url as string);
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+      `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
          description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
        VALUES (?, 1, ?, ?, 'c', 'l', 't', 'd', ?, 'png', 'published', 'rev_1', ?, ?)`,
     ).bind(app.id, owner_login, JSON.stringify(manifestOf(app)), icon?.[2], created_at, updated_at),

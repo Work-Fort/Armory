@@ -4,6 +4,7 @@
 // that has such a finding.
 // Everything else stays pending. The decision is made again inside the transaction that
 // publishes or rejects, so nothing that changes meanwhile can slip through.
+import { accountDetails } from "./accounts";
 import { AUTOMATED_REVIEW, audited, type AuditEntry } from "./audit";
 import { closeApp, PUBLISHED_APP, publishApp } from "./moderation";
 import { rejectionNote } from "./security-findings";
@@ -79,8 +80,8 @@ async function reject(env: Cloudflare.Env, kind: Kind, id: string, { revision, s
       targetType: kind.target,
       targetId: id,
       details: { revision, decision_source: DECISION_SOURCE, reason },
-      storedDetails: `json_object('${kind.key}', s.${kind.key}, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
-        'submitter_github_login', s.submitter_github_login, 'entry_digest', v.entry_digest,
+      storedDetails: `json_object('${kind.key}', s.${kind.key}, ${accountDetails("submitter", "s.submitter_account")},
+        'entry_digest', v.entry_digest,
         'security_scan_id', v.id, 'security_report_digest', v.report_digest)`,
       when: decided(kind, env),
       values: [id, scan_id],

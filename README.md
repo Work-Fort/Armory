@@ -38,17 +38,18 @@ Needs no sign-in, can be read from any origin and returns published apps and wor
 | Path | Returns |
 |---|---|
 | `GET /catalog.json` | The whole catalog, in the frozen v1 format that Scope reads |
+| `GET /advisories.json` | Every known critical problem in any version that was ever published |
 | `GET /api/v1/apps?q=&category=&page=&limit=` | Search, also by tag. `q` has at most 100 characters, `limit` is 1 to 50 (default 24) |
-| `GET /api/v1/apps/{id}` | One app |
+| `GET /api/v1/apps/{id}` | One app, never from a cache. Ask it right before an install: it says whether the app is still published and whether new installs are paused |
 | `GET /api/v1/categories` | Categories with their number of apps |
 | `GET /api/v1/workflows?q=&category=&page=&limit=` | Search workflows, with the same limits as apps |
-| `GET /api/v1/workflows/{id}` | One workflow |
+| `GET /api/v1/workflows/{id}` | One workflow, in the same way |
 | `GET /api/v1/workflow-categories` | Categories with their number of workflows |
 | `GET /workflows/sha256/{bundle_digest}.json` | The exact bytes of a published workflow bundle |
 | `GET /icons/{sha256}.{png,webp}` | The icon of a published app or workflow. Any other icon is a 404, except for its uploaders and admins |
 
 - **Errors** are a `workfort.common.v1.Problem` (RFC 9457, `application/problem+json`). Build them with `errorResponse`, or `manifestProblem` for a refused manifest, in `src/worker/responses.ts`.
-- **Caching:** responses are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
+- **Caching:** responses other than those about one app or workflow are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
 - **Catalog changes** must raise `catalog_meta.version` and set `updated_at` in the same D1 `batch()`. The `ETag` of `/catalog.json` comes from that version, so without it Scope keeps the old catalog.
 - **`entry_digest`** (`src/worker/entry-digest.ts`) names the published manifest of a catalog entry: the SHA-256 of its RFC 8785 form, without `icon_url`, `verification`, `entry_digest` and `release_artifacts`, and without `tags` if there are none. It is no image digest. Clients compute it again, so its rule in `workfort/armory/v1/catalog.proto` must not change. `test/fixtures/armory_catalog_entry_v1.json` has golden entries for clients in any language.
 - **App manifests** go through `validateManifest` in `src/worker/manifest.ts` before they are stored. It refuses unknown keys, so a new Proto field needs a check there first.
@@ -69,7 +70,7 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 
 | Path | Does |
 |---|---|
-| `GET /auth/github`, `GET /auth/github/callback` | Signs in with GitHub, without any scope, and then opens the path in `?return_to=`, if it is one of this site. The GitHub token is never stored |
+| `GET /auth/login`, `GET /auth/callback` | Signs in with the configured OpenID Connect issuer, and then opens the path in `?return_to=`, if it is one of this site. No token of the issuer is ever stored |
 | `POST /auth/logout` | Ends the session |
 | `GET /api/v1/me` | Who is signed in, also when nobody is |
 | `POST /api/v1/submissions` | Submits a new app or an update, as revision 1. At most 5 pending, and 10 in 24 hours |
@@ -78,16 +79,19 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision. At most 20 per submission |
 | `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
 | `/api/v1/workflow-submissions`, with the same paths and limits | The same for workflows, with the bundle in the body |
+| `GET`, `POST /api/v1/watchlist`, `DELETE /api/v1/watchlist?entry_kind=&entry_id=` | The apps and workflows that the caller wants mail about. Only they can read it |
 | `POST /api/v1/icons` | Stores a PNG or WebP of at most 128 KiB, sent as the raw body. At most 20 in 24 hours |
 
+- **Accounts** (`src/worker/accounts.ts`) are identified by issuer and subject only. Never look one up by an address, a handle or a name: they can change hands. Sign-in (`src/worker/oidc.ts`) is the authorization code flow with PKCE, and works with any standard issuer.
+- **Publishing** needs an address that the issuer calls verified, or it gets a 403 `email_unverified`. The address is stored only to send mail. It must never be in a response, a log or the audit log.
 - **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
-- **Who may do what** comes from `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
+- **Who may do what** comes from `requireVerified`, `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
 - **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
 - **Icons** that no app, workflow or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`. It also deletes workflow bundles that nothing uses any more.
 
 ## Admin API
 
-Under `/api/v1/admin/`, with the same rules as the publisher API. Every request checks that the caller is an admin: from `ADMIN_GITHUB_IDS`, or from the table `admins`. Changes without a submission to return answer 204.
+Under `/api/v1/admin/`, with the same rules as the publisher API. Every request checks that the caller is an admin: from `ADMIN_SUBJECTS`, or from the table `admins`. Changes without a submission to return answer 204.
 
 | Path | Does |
 |---|---|
@@ -101,13 +105,13 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `GET submissions/{id}/security-scan`, `GET workflow-submissions/{id}/security-scan` | The current security scan of the latest revision, or 404. It is also the `security_scan` of a submission and its review |
 | `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
 | `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
-| `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Any admin may add or remove admins, and those in `ADMIN_GITHUB_IDS` can't be removed |
-| `GET`, `POST blocked-publishers`, `DELETE blocked-publishers/{github_user_id}` | Who may not publish. An admin can't be blocked: remove them as admin first |
+| `GET`, `POST admins`, `DELETE admins?issuer=&subject=` | Further admins. Any admin may add or remove admins, and those in `ADMIN_SUBJECTS` can't be removed |
+| `GET`, `POST blocked-publishers`, `DELETE blocked-publishers?issuer=&subject=` | Who may not publish. An admin can't be blocked: remove them as admin first |
 | `GET audit-log?page=&limit=` | Every admin action, newest first |
 
 - **Every change** goes through `audited` in `src/worker/audit.ts`. It writes the audit entry and the change in one transaction, and neither without the other.
 - **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`, and those about verifications, one for each platform: `verification_missing`, `verification_failed`, `verification_inconclusive` and `candidate_regression`. Those about security scans are `security_scan_failed`, `security_scan_inconclusive` and `security_installs_paused`.
-- **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused. So is an organization, because it can't sign in.
+- **A user in a request** is either `account` with `issuer` and `subject`, or both `github_user_id` and `github_login` of a user whose GitHub identity Armory already knows. The `DELETE` routes also take `/{github_user_id}` instead of the query.
 
 ## Security scans
 
@@ -127,6 +131,15 @@ After each stored scan or verification, `src/worker/automated-review.ts` decides
 - **Leaves** everything else pending.
 
 Its audit entries have `decision_source: "automated_review"`, the actor ID 0, and the IDs of the results.
+
+## Advisories
+
+`GET /advisories.json` is an `AdvisoryFeed` from `workfort/armory/v1/advisory.proto`. Clients compare it with what they have installed themselves, so it takes no parameters and Armory never learns what anybody has.
+
+- **Content** (`src/worker/advisories.ts`): one advisory for each critical finding code of an app or workflow. It is worked out from the current scans of everything that was ever published, also of older versions and delisted entries.
+- **An advisory never leaves the feed**, and its `advisory_version` only grows. It is `RESOLVED` once a later version has a finished scan without the problem, at least as new as the scan that found it. It is `WAIVED` if every affected version has an exception, and `WITHDRAWN` if no version is affected any more.
+- **Updates** follow every stored scan or verification and every approval. The hourly cron trigger repairs what failed.
+- **Mail** (`src/worker/advisory-mail.ts`) goes to the publisher and to those who watch the entry, if their address is verified. It is queued in the transaction that changes the advisory, once for each advisory, version and recipient, and all of that is checked again right before it is sent. Without a mail service it waits.
 
 ## Verification API
 
@@ -202,7 +215,7 @@ node scripts/mirror-release-artifacts.ts \
 
 ## Local sign-in
 
-To sign in locally, create a GitHub OAuth app with the callback URL `http://localhost:8787/auth/github/callback` and put `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMIN_GITHUB_IDS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
+To sign in locally, create a confidential client at any OpenID Connect issuer with the callback URL `http://localhost:8787/auth/callback`, and put `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `ADMIN_SUBJECTS` in `.dev.vars` (ignored by Git). Use port 8787 for this, because the `Origin` check refuses changes sent through `vite web`.
 
 ## Deployment
 
@@ -215,12 +228,28 @@ mise exec -- wrangler d1 migrations apply DB --env production --remote
 mise exec -- wrangler deploy --env production
 ```
 
+Deploy right after the migrations. Migration `0012` ends all sessions, and until the new Worker is there, sign-in and everything that needs it fail. The public routes keep working.
+
 The custom domain `apps.workfort.dev` is managed in `workfort-infrastructure` (`pulumi/cloudflare-main`), so `wrangler.toml` has no route for it.
 
-Sign-in needs three Worker secrets, set once with `wrangler secret put <name> --env production`. Without the first two it answers 503.
+Sign-in needs Worker secrets, set once with `wrangler secret put <name> --env production`. Without the first three it answers 503.
 
-- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`: the GitHub OAuth app, with the callback URL `https://apps.workfort.dev/auth/github/callback`.
-- `ADMIN_GITHUB_IDS`: numeric GitHub user IDs of the first admins, separated by commas.
+- `OIDC_ISSUER`: the exact `issuer` of the OpenID Connect issuer, an `https` address. Changing it signs everybody out, and accounts of the old one can no longer be used.
+- `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`: a confidential client there, with the callback URL `https://apps.workfort.dev/auth/callback` and the scopes `openid profile email`.
+- `ADMIN_SUBJECTS`: the subjects (`sub`) of the first admins at that issuer, separated by commas.
+- `LEGACY_GITHUB_LINKS` (optional): `<GitHub user ID>=<subject>` for each publisher from before accounts, separated by commas. Add a pair only after you verified that both are the same person. At their next sign-in the account gets the apps, workflows, submissions and any block of that GitHub user, but never admin rights.
+
+Mail about advisories needs `EMAIL_CONFIG_JSON`, set the same way. It is one of these objects:
+
+```json
+{ "kind": "http", "url": "https://<mail service>/<path>", "token": "<bearer token>", "from": "<sender>" }
+```
+
+```json
+{ "kind": "ses", "region": "<region>", "access_key_id": "<access key ID>", "secret_access_key": "<secret access key>", "from": "<sender>" }
+```
+
+The first one gets a POST with `from`, `to`, `subject` and `text` as JSON, and an `Idempotency-Key`.
 
 Verification has its own, set the same way:
 

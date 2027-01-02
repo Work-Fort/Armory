@@ -11,9 +11,10 @@ import {
   type ListAdminSubmissionsResponse, type ListAuditLogResponse, type ListBlockedPublishersResponse,
   type ListCandidateRegressionsResponse,
 } from "@workfort/proto";
+import { isNamed, userFieldsOf, userId, userName, userPath, type NamedUser } from "../lib/account";
 import { call, query, run } from "../lib/api";
 import { ListView, type ListState, type Page } from "../lib/list-view";
-import { isNamed, LIMIT, type NamedUser, PublishedView, statusControl, userFields, warningPills } from "../lib/moderation";
+import { LIMIT, PublishedView, statusControl, userFields, warningPills } from "../lib/moderation";
 import { overflowMenu } from "../lib/overflow";
 import { session } from "../lib/session";
 import { appIcon, comparisonBadge, date, empty, failure, loading, signInButton, valueOf } from "../lib/view";
@@ -126,7 +127,7 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
                     <span>${submission?.app?.label} <span class="muted">${submission?.app?.version}</span></span>
                   </a>
                 </td>
-                <td>${submission?.submitterGithubLogin}</td>
+                <td>${userName(submission?.submitterAccount, submission?.submitterGithubLogin)}</td>
                 <td class="nowrap">${publishedApp ? "Update" : "New app"}, revision ${submission?.revision}</td>
                 <td>
                   ${warnings.length === 0 ? html`<span class="muted">Nothing flagged</span>` : warningPills(warnings)}
@@ -158,7 +159,7 @@ interface UserListState {
   actionError?: string | undefined;
 }
 
-/** A list of GitHub users that an admin can add to and remove from. */
+/** A list of users that an admin can add to and remove from. */
 abstract class UserListView<List extends Page, State extends ListState<List> & UserListState> extends ListView<List, State> {
   protected async change(work: () => Promise<void>): Promise<void> {
     const set = (state: Partial<UserListState>) => { this.set(state as Partial<State>); };
@@ -180,7 +181,7 @@ abstract class UserListView<List extends Page, State extends ListState<List> & U
 
 export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListAdminsResponse> & UserListState> {
   protected state: ListState<ListAdminsResponse> & UserListState = {
-    user: { id: "", login: "" }, reason: "", busy: false,
+    user: { id: "" }, reason: "", busy: false,
   };
 
   override connectedCallback(): void {
@@ -197,9 +198,9 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
     const { user } = this.state;
     if (!isNamed(user)) return;
     void this.change(async () => {
-      const json = toWireJson(AddAdminRequestSchema, create(AddAdminRequestSchema, { githubUserId: BigInt(user.id), githubLogin: user.login }));
+      const json = toWireJson(AddAdminRequestSchema, create(AddAdminRequestSchema, userFieldsOf(user)));
       await run("/api/v1/admin/admins", { method: "POST", json });
-      this.set({ user: { id: "", login: "" } });
+      this.set({ user: { id: "" } });
     });
   };
 
@@ -218,17 +219,17 @@ export class AdminsPage extends UserListView<ListAdminsResponse, ListState<ListA
 
   protected renderList(list: ListAdminsResponse) {
     const { busy } = this.state;
-    const remove = ({ githubUserId }: AdminEntry) => () =>
-      void this.change(() => run(`/api/v1/admin/admins/${String(githubUserId)}`, { method: "DELETE" }));
+    const remove = ({ account, githubUserId }: AdminEntry) => () =>
+      void this.change(() => run(`/api/v1/admin/admins${userPath(account, githubUserId)}`, { method: "DELETE" }));
     return html`
       <void-table stack aria-label="Admins">
         <table>
-          <thead><tr><th data-stack="title">GitHub login</th><th>User ID</th><th>Added</th><th data-stack="actions">Actions</th></tr></thead>
+          <thead><tr><th data-stack="title">Name</th><th>User ID</th><th>Added</th><th data-stack="actions">Actions</th></tr></thead>
           <tbody>
             ${list.items.map((item) => html`
               <tr>
-                <td>${item.githubLogin ?? html`<span class="muted">Not recorded</span>`}</td>
-                <td class="mono">${String(item.githubUserId)}</td>
+                <td>${(item.account?.handle ?? item.account?.displayName ?? item.githubLogin) || html`<span class="muted">Not recorded</span>`}</td>
+                <td class="mono">${userId(item.account, item.githubUserId)}</td>
                 <td>${item.isBootstrap ? "From the configuration" : date(item.createdAt)}</td>
                 <td>${item.isBootstrap
                   ? html`<void-badge size="sm" variant="outline">Configured</void-badge>`
@@ -245,7 +246,7 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
     user: {
       // The review page links here with the submitter filled in.
       id: new URLSearchParams(location.search).get("id") ?? "",
-      login: new URLSearchParams(location.search).get("login") ?? "",
+      login: new URLSearchParams(location.search).get("login") ?? undefined,
     },
     reason: "",
     busy: false,
@@ -268,10 +269,10 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
     void this.change(async () => {
       const json = toWireJson(
         BlockPublisherRequestSchema,
-        create(BlockPublisherRequestSchema, { githubUserId: BigInt(user.id), githubLogin: user.login, reason: reason.trim() }),
+        create(BlockPublisherRequestSchema, { ...userFieldsOf(user), reason: reason.trim() }),
       );
       await run("/api/v1/admin/blocked-publishers", { method: "POST", json });
-      this.set({ user: { id: "", login: "" }, reason: "" });
+      this.set({ user: { id: "" }, reason: "" });
     });
   };
 
@@ -295,17 +296,17 @@ export class BlockedPage extends UserListView<ListBlockedPublishersResponse, Lis
 
   protected renderList(list: ListBlockedPublishersResponse) {
     if (list.total === 0) return empty("Nobody is blocked", "Blocked publishers are listed here.");
-    const unblock = ({ githubUserId }: BlockedPublisher) => () =>
-      void this.change(() => run(`/api/v1/admin/blocked-publishers/${String(githubUserId)}`, { method: "DELETE" }));
+    const unblock = ({ account, githubUserId }: BlockedPublisher) => () =>
+      void this.change(() => run(`/api/v1/admin/blocked-publishers${userPath(account, githubUserId)}`, { method: "DELETE" }));
     return html`
       <void-table stack aria-label="Blocked publishers">
         <table>
-          <thead><tr><th data-stack="title">GitHub login</th><th>User ID</th><th>Reason</th><th>Blocked</th><th data-stack="actions">Actions</th></tr></thead>
+          <thead><tr><th data-stack="title">Name</th><th>User ID</th><th>Reason</th><th>Blocked</th><th data-stack="actions">Actions</th></tr></thead>
           <tbody>
             ${list.items.map((item) => html`
               <tr>
-                <td>${item.githubLogin}</td>
-                <td class="mono">${String(item.githubUserId)}</td>
+                <td>${userName(item.account, item.githubLogin)}</td>
+                <td class="mono">${userId(item.account, item.githubUserId)}</td>
                 <td class="prewrap">${item.reason}</td>
                 <td>${date(item.createdAt)}</td>
                 <td><void-button size="sm" ?disabled=${this.state.busy} @click=${unblock(item)}>Unblock</void-button></td>
@@ -416,7 +417,7 @@ export class AuditPage extends ListView<ListAuditLogResponse> {
               <tr>
                 <td class="nowrap">${date(item.createdAt, { time: true })}</td>
                 <td>${item.action.replaceAll("_", " ")}</td>
-                <td>${item.actorGithubLogin}</td>
+                <td>${userName(item.actorAccount, item.actorGithubLogin)}</td>
                 <td class="mono break">${item.targetType} ${item.targetId}</td>
                 <td class="audit-details">${auditDetails(item).map((line) => html`<div>${line}</div>`)}</td>
               </tr>`)}

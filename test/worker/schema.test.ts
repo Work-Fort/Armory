@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 
 const NOW = "2026-12-26T12:00:00Z";
 
-function insertApp(id: string, { status = "published", label = "Slate", manifest = "{}" } = {}) {
+function insertApp(id: string, { status = "published", label = "Slate", manifest = "{}", owner = "owner_account" } = {}) {
   return env.DB.prepare(
-    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label,
+    `INSERT INTO apps (id, ${owner}, owner_github_login, manifest_json, category, label,
        tagline, description, status, published_revision_id, created_at, updated_at)
      VALUES (?, 1, 'octocat', ?, 'productivity', ?, 'Shared whiteboard', 'Draw together', ?,
        'rev_1', ?, ?)`,
@@ -69,8 +69,9 @@ describe("the tags in apps_fts", () => {
     await reset();
     const first = env.TEST_MIGRATIONS.findIndex(({ name }) => name.startsWith("0009"));
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, first));
-    await insertApp("old");
-    await insertApp("hidden", { status: "delisted" });
+    const owner = "owner_github_id";
+    await insertApp("old", { owner });
+    await insertApp("hidden", { status: "delisted", owner });
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
     expect(await search("whiteboard")).toEqual(["old"]);
     await env.DB.exec("UPDATE apps SET status = 'delisted'");
@@ -94,8 +95,8 @@ describe("constraints", () => {
         .bind(id, submission, NOW)
         .run();
     await env.DB.prepare(
-      `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status,
-         created_at, updated_at) VALUES ('sub_1', 'slate', 1, 'octocat', 'pending', ?, ?)`,
+      `INSERT INTO submissions (id, app_id, submitter_account, status,
+         created_at, updated_at) VALUES ('sub_1', 'slate', 1, 'pending', ?, ?)`,
     )
       .bind(NOW, NOW)
       .run();
@@ -114,7 +115,7 @@ describe("constraints", () => {
 
   it("makes audit_log append-only", async () => {
     await env.DB.exec(
-      `INSERT INTO audit_log VALUES ('a1', 1, 'octocat', 'approve', 'app', 'slate', '{}', '${NOW}')`,
+      `INSERT INTO audit_log VALUES ('a1', 1, 'octocat', 'approve', 'app', 'slate', '{}', '${NOW}', NULL, NULL, NULL, NULL, NULL)`,
     );
     await expect(env.DB.exec("UPDATE audit_log SET action = 'x'")).rejects.toThrow(/append-only/);
     await expect(env.DB.exec("DELETE FROM audit_log")).rejects.toThrow(/append-only/);

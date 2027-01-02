@@ -42,6 +42,13 @@ export async function json<Desc extends DescMessage>(
 const searchWords = (q: string) =>
   q.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
 
+/** The refusal of a client that asks D1 too often, if so. */
+export async function searchLimited(request: Request, env: Cloudflare.Env): Promise<Response | undefined> {
+  const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!env.SEARCH_RATE_LIMITER || (await env.SEARCH_RATE_LIMITER.limit({ key })).success) return undefined;
+  return errorResponse(429, "rate_limited", "too many requests", { headers: { "Retry-After": "60" } });
+}
+
 /** GET /api/v1/<table>?q&category&page&limit. `write` makes the response from a page of rows. */
 export async function listPublished<Row>(
   table: Listed,
@@ -80,12 +87,8 @@ export async function listPublished<Row>(
   });
   return edgeCached(ctx, `${origin}/api/v1/${table}?${key.toString()}`, async () => {
     // Only requests that reach D1 count, so popular pages never run into it.
-    const client = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    if (env.SEARCH_RATE_LIMITER && !(await env.SEARCH_RATE_LIMITER.limit({ key: client })).success) {
-      return errorResponse(429, "rate_limited", "too many requests", {
-        headers: { "Retry-After": "60" },
-      });
-    }
+    const limited = await searchLimited(request, env);
+    if (limited) return limited;
     return write({ ...(await search<Row>(env, table, columns, words, category, page, limit)), page, limit });
   });
 }

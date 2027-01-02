@@ -166,7 +166,8 @@ export function imageAdvice(image: string, login: string): { ok: boolean; text: 
     return { ok: false, text: "The digest must be sha256: and 64 lowercase hex characters" };
   }
   const owner = imageOwner(image);
-  if (owner?.toLowerCase() !== login.toLowerCase()) {
+  // Without a GitHub name there is nothing to compare with.
+  if (login && owner?.toLowerCase() !== login.toLowerCase()) {
     return {
       ok: false,
       text: `The image is not under your GitHub name, ${login}.`,

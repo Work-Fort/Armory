@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { ApiError, errorText } from "./api";
+import { userName } from "./account";
 import { session } from "./session";
 
 /** A page or a part of one. It renders into the page itself, so the theme's styles apply. */
@@ -164,8 +165,8 @@ export const coverageLabels = (checks: readonly string[]) => checks.map(coverage
 /** Signs in and comes back to this page. The server checks and keeps the path meanwhile. */
 export const signInButton = () => {
   const path = location.pathname + location.search;
-  const href = path === "/" ? "/auth/github" : `/auth/github?return_to=${encodeURIComponent(path)}`;
-  return html`<void-button variant="filled"><a href=${href}>Sign in with GitHub</a></void-button>`;
+  const href = path === "/" ? "/auth/login" : `/auth/login?return_to=${encodeURIComponent(path)}`;
+  return html`<void-button variant="filled"><a href=${href}>Sign in</a></void-button>`;
 };
 
 /** The problems of a form, by the path of their field. */
@@ -192,7 +193,7 @@ export function publisherGate(purpose: string): TemplateResult | undefined {
     return html`<void-alert color="error" data-blocked>
       <void-alert-title>This account may not publish</void-alert-title>
       <void-alert-description>
-        An admin blocked ${session.user.githubLogin} from publishing. You can still browse and install apps.
+        An admin blocked ${userName(session.user.account, session.user.githubLogin)} from publishing. You can still browse and install apps.
       </void-alert-description>
     </void-alert>`;
   }

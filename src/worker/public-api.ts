@@ -5,13 +5,15 @@ import {
   GetAppResponseSchema,
   ListAppsResponseSchema,
 } from "@workfort/proto";
+import { accountColumn, ownerNames, readAccount } from "./accounts";
+import { advisoryFeed } from "./advisories";
 import { edgeCached, revalidate } from "./edge-cache";
 import { entryDigest } from "./entry-digest";
-import { CACHE_CONTROL, categoriesOf, json, listPublished } from "./listing";
+import { CACHE_CONTROL, categoriesOf, json, listPublished, searchLimited } from "./listing";
 import { APP_NAME, APP_NAME_MAX } from "./manifest";
 import { releaseBindings, selectBindings, type BindingRow } from "./release-artifacts";
-import { methodNotAllowed, notFound } from "./responses";
-import { readScan, scanColumn, type ScanRow } from "./security-records";
+import { methodNotAllowed, noStore, notFound } from "./responses";
+import { readPublicScan, scanColumn, type ScanRow } from "./security-records";
 import { publicVerifications, selectPublic, type PublicRow } from "./verification-records";
 import { catalogApp, type AppRow } from "./wire";
 import {
@@ -22,14 +24,15 @@ import {
 const FOREVER = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 7;
+const CATALOG_FORMAT = 8;
 
 interface PublishedRow extends AppRow, ScanRow {
   published_revision_id: string;
 }
 
 interface ListedAppRow extends PublishedRow {
-  owner_github_login: string;
+  /** For `readAccount`. */
+  owner: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -38,7 +41,7 @@ const publishedColumns = (env: Cloudflare.Env) =>
   `apps.manifest_json, apps.published_revision_id, apps.icon_sha256, apps.icon_ext,
    ${scanColumn("apps.published_revision_id", env)} AS security_scan`;
 const listedColumns = (env: Cloudflare.Env) =>
-  `${publishedColumns(env)}, apps.owner_github_login, apps.created_at, apps.updated_at`;
+  `${publishedColumns(env)}, ${accountColumn("apps.owner_account")} AS owner, apps.created_at, apps.updated_at`;
 
 /** Answers a public path, or returns undefined if the path is not one. */
 export async function publicApi(
@@ -71,6 +74,8 @@ function route(
   switch (pathname) {
     case "/catalog.json":
       return () => edgeCached(ctx, `${origin}/catalog.json`, () => catalog(env, origin));
+    case "/advisories.json":
+      return () => edgeCached(ctx, `${origin}/advisories.json`, () => advisoryFeed(env));
     case "/api/v1/categories":
       return () => edgeCached(ctx, `${origin}/api/v1/categories`, () => categoriesOf(env, "apps"));
     case "/api/v1/workflow-categories":
@@ -83,10 +88,10 @@ function route(
   const [, list, id] = /^\/api\/v1\/(apps|workflows)\/([^/]+)$/.exec(pathname) ?? [];
   if (list !== undefined && id !== undefined) {
     const detail = list === "apps" ? appDetail : workflowDetail;
+    // Never from a cache: an installer asks here, right before it installs, whether the entry is
+    // still published and whether new installs are paused.
     return async () =>
-      id.length <= APP_NAME_MAX && APP_NAME.test(id)
-        ? edgeCached(ctx, `${origin}/api/v1/${list}/${id}`, () => detail(env, origin, id))
-        : notFound();
+      id.length <= APP_NAME_MAX && APP_NAME.test(id) ? ((await searchLimited(request, env)) ?? detail(env, origin, id)) : notFound();
   }
   const [, sha256, ext] = /^\/icons\/([0-9a-f]{64})\.(png|webp)$/.exec(pathname) ?? [];
   if (sha256 !== undefined && ext !== undefined) {
@@ -122,7 +127,7 @@ async function publishedApp(row: PublishedRow, origin: string, { verifications, 
   const app = catalogApp(row, origin);
   const verification = verifications.get(row.published_revision_id);
   const releaseArtifacts = releases.get(row.published_revision_id);
-  const securityScan = readScan(row);
+  const securityScan = readPublicScan(row);
   return {
     ...app,
     entryDigest: await entryDigest(app),
@@ -153,7 +158,7 @@ async function additionsOf(env: Cloudflare.Env, rows: readonly PublishedRow[]) {
 
 const listedApp = async (row: ListedAppRow, origin: string, added: Additions) => ({
   app: await publishedApp(row, origin, added),
-  ownerLogin: row.owner_github_login,
+  ...ownerNames(readAccount(row.owner)),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -199,7 +204,7 @@ async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promi
     .bind(id)
     .first<ListedAppRow>();
   if (!row) return notFound();
-  return json(GetAppResponseSchema, { app: await listedApp(row, origin, await additionsOf(env, [row])) });
+  return noStore(await json(GetAppResponseSchema, { app: await listedApp(row, origin, await additionsOf(env, [row])) }));
 }
 
 /**

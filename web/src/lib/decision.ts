@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The decision of an admin about one revision of a submission.
+import type { NamedUser } from "./account";
 import { html, nothing } from "lit";
 import { create } from "@bufbuild/protobuf";
 import { ApproveSubmissionRequestSchema, toWireJson, type CatalogSecurityScan } from "@workfort/proto";
@@ -28,7 +29,7 @@ export const approvalJson = (revision: number, note: string, exception: string) 
 
 export abstract class DecisionView<State extends DecisionState> extends View<State> {
   /** The revision on the page and its submitter, as soon as they are there. */
-  protected abstract readonly decided: { revision: number; id: string; login: string; status: string } | undefined;
+  protected abstract readonly decided: { revision: number; user: NamedUser; status: string } | undefined;
   protected abstract readonly load: () => Promise<void>;
   protected abstract send(decision: Decision, revision: number, message: string, exception: string): Promise<void>;
 
@@ -120,8 +121,8 @@ export abstract class DecisionView<State extends DecisionState> extends View<Sta
 
   protected renderDecision() {
     const { text, busy } = this.state;
-    const { revision, id, login } = this.decided ?? { revision: 0, id: "", login: "" };
-    const block = new URLSearchParams({ id, login });
+    const { revision, user } = this.decided ?? { revision: 0, user: { id: "" } };
+    const block = new URLSearchParams({ id: user.id, ...(user.login !== undefined && { login: user.login }) });
     return html`
       <void-section gap="stack">
         <void-section-head><h2>Decide about revision ${revision}</h2></void-section-head>

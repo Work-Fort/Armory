@@ -2,12 +2,12 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleManifest } from "../fixtures/example-app";
-import { addAdmin, block, ORIGIN, send, signIn, type SendOptions } from "./client";
+import { addAccount, addAdmin, block, ISSUER, keyOf, ORIGIN, send, signIn, subjectOf, type SendOptions } from "./client";
 import { addScan } from "./scans";
 
 const ADMIN = "/api/v1/admin";
 const ROOT = 100;
-const bindings = { ADMIN_GITHUB_IDS: String(ROOT) };
+const bindings = { ADMIN_SUBJECTS: subjectOf(ROOT) };
 const SHA = "ab".repeat(32);
 
 interface Submission {
@@ -30,26 +30,23 @@ interface AuditEntry {
   details: Record<string, unknown>;
 }
 
-/** GitHub's users, by ID. Any other outgoing request fails the test. */
-const GITHUB: Record<string, string> = { 1: "alice", 2: "bob", 3: "Carol", 100: "root", 5: "example-org" };
-const ORGANIZATION = "5";
-let github: { mock: { calls: Parameters<typeof fetch>[] } };
+const USERS = { 1: "alice", 2: "bob", 3: "Carol" };
 let root: string;
+let outgoing: { mock: { calls: Parameters<typeof fetch>[] } };
 
 beforeEach(async () => {
-  github = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-    const id = /^https:\/\/api\.github\.com\/user\/(\d+)$/.exec(input as string)?.[1];
-    if (id === undefined) return Promise.reject(new Error("unexpected request"));
-    const login = GITHUB[id];
-    return Promise.resolve(
-      login === undefined ? new Response("{}", { status: 404 }) : Response.json({ id: Number(id), login, type: id === ORGANIZATION ? "Organization" : "User" }),
-    );
-  });
+  // Nobody is looked up anywhere else. Any outgoing request fails the test.
+  outgoing = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected request"));
   root = await signIn(ROOT, "root");
 });
 afterEach(() => {
+  expect(outgoing.mock.calls).toEqual([]);
   vi.restoreAllMocks();
 });
+
+/** How audit entries and lists show a user. */
+const identity = (id: number, handle: string) => ({ key: keyOf(id), handle });
+const query = (id: number) => `?${new URLSearchParams(keyOf(id)).toString()}`;
 
 const call = (token: string | undefined, method: string, path: string, json?: unknown, more: SendOptions = {}) =>
   send(path, { method, token, json, bindings, ...more });
@@ -100,7 +97,7 @@ const publish = async (token: string, app = manifest()) => {
   return id;
 };
 const statusOf = (id: string) =>
-  env.DB.prepare("SELECT status, review_note, reviewed_by_github_id AS by FROM submissions WHERE id = ?").bind(id).first();
+  env.DB.prepare("SELECT status, review_note, reviewed_by_account AS by FROM submissions WHERE id = ?").bind(id).first();
 const app = (id = "slate") => env.DB.prepare("SELECT * FROM apps WHERE id = ?").bind(id).first();
 const version = () => env.DB.prepare("SELECT version FROM catalog_meta").first<number>("version");
 const log = async () => (await read<{ items: AuditEntry[] }>("/audit-log")).items;
@@ -146,7 +143,6 @@ describe("access", () => {
         await refused(call(root, method, ADMIN + path, json, { origin }), 403, "origin_mismatch");
       }
     }
-    expect(github.mock.calls).toEqual([]);
   });
 
   it("reads admin rights on every request", async () => {
@@ -158,7 +154,7 @@ describe("access", () => {
   });
 
   it("answers 405 and 404 to admins", async () => {
-    expect((await call(root, "DELETE", `${ADMIN}/admins`)).headers.get("Allow")).toBe("GET, HEAD, POST");
+    expect((await call(root, "PUT", `${ADMIN}/admins`)).headers.get("Allow")).toBe("GET, HEAD, POST, DELETE");
     for (const path of ["/later", "/admins/x", "/admins/0", "/apps/Bad/delist"]) {
       await refused(remove(path), 404, "not_found");
     }
@@ -223,7 +219,7 @@ describe("approving", () => {
     const answer = await submissionOf(post(`/submissions/${id}/approve`, { revision: 1, note: "Nice" }));
     expect(answer).toMatchObject({ id, status: "approved", revision: 1, review_note: "Nice" });
     expect(await app()).toMatchObject({
-      owner_github_id: 1, owner_github_login: "alice", status: "published", label: "Example App",
+      owner_account: 1, status: "published", label: "Example App",
       category: "productivity", tagline: manifest().tagline, description: manifest().description,
       published_revision_id: await env.DB.prepare("SELECT id FROM submission_revisions").first("id"),
     });
@@ -237,11 +233,13 @@ describe("approving", () => {
         created_at: now.updatedAt,
         actor_github_id: "100",
         actor_github_login: "root",
+        actor_account: identity(ROOT, "root"),
         action: "approve",
         target_type: "submission",
         target_id: id,
         details: {
-          revision: 1, note: "Nice", app_id: "slate", submitter_github_id: "1", submitter_github_login: "alice",
+          revision: 1, note: "Nice", app_id: "slate", submitter_issuer: ISSUER, submitter_subject: subjectOf(1),
+          submitter_handle: "alice", submitter_github_id: "1", submitter_github_login: "alice",
           rejected_submissions: [], security_scan_id: expect.stringMatching(/^scan_/) as string,
         },
       },
@@ -306,7 +304,7 @@ describe("approving", () => {
     expect(await statusOf(other.id)).toMatchObject({ status: "pending" });
     const rejected = (await log())[0]?.details.rejected_submissions as string[];
     expect(rejected.sort()).toEqual([loser.id, admins.id].sort());
-    expect(await app()).toMatchObject({ owner_github_id: 1 });
+    expect(await app()).toMatchObject({ owner_account: 1 });
   });
 
   it("checks again that the app belongs to the submitter, unless they are an admin", async () => {
@@ -327,14 +325,14 @@ describe("approving", () => {
     await submissionOf(approve(update.id));
     // An admin's update never takes the app from its owner.
     expect(await app()).toMatchObject({
-      owner_github_id: 1, owner_github_login: before?.owner_github_login, created_at: before?.created_at,
+      owner_account: 1, created_at: before?.created_at,
     });
     expect((await live()).apps).toEqual(["slate@0.2.0"]);
     expect((await live()).found).toEqual(["slate"]);
 
     const byRoot = await submit(root, manifest("slate", "0.3.0"));
     await submissionOf(approve(byRoot.id));
-    expect(await app()).toMatchObject({ owner_github_id: 1 });
+    expect(await app()).toMatchObject({ owner_account: 1 });
   });
 
   it("names every invalid value", async () => {
@@ -375,7 +373,7 @@ describe("delisting", () => {
     await empty(post("/apps/slate/delist", { reason: "Mines coins" }));
     expect(await live()).toMatchObject({ apps: [], found: [] });
     expect(await env.DB.prepare("SELECT count(*) AS n FROM apps_fts").first("n")).toBe(0);
-    expect(await app()).toMatchObject({ status: "delisted", owner_github_id: 1, delist_reason: "Mines coins" });
+    expect(await app()).toMatchObject({ status: "delisted", owner_account: 1, delist_reason: "Mines coins" });
     expect(await version()).toBe(3);
     expect((await log())[0]).toMatchObject({
       action: "delist", target_type: "app", target_id: "slate", details: { reason: "Mines coins" },
@@ -431,7 +429,7 @@ describe("transferring an app", () => {
     const { id } = await submit(alice, manifest("slate", "0.2.0"));
     const other = await submit(alice, manifest("other"));
     await empty(transfer(BOB));
-    expect(await app()).toMatchObject({ owner_github_id: 2, owner_github_login: "bob" });
+    expect(await app()).toMatchObject({ owner_account: 2 });
     expect(await statusOf(id)).toEqual({
       status: "rejected", review_note: "The app was transferred to another owner.", by: ROOT,
     });
@@ -439,81 +437,94 @@ describe("transferring an app", () => {
     expect((await log())[0]).toMatchObject({
       action: "transfer_owner", target_type: "app", target_id: "slate",
       details: {
-        from_github_id: "1", from_github_login: "alice", to_github_id: "2", to_github_login: "bob",
+        from_issuer: ISSUER, from_subject: subjectOf(1), from_handle: "alice", from_github_id: "1", from_github_login: "alice",
+        to_issuer: ISSUER, to_subject: subjectOf(2), to_handle: "bob", to_github_id: "2", to_github_login: "bob",
         rejected_submissions: [id],
       },
     });
     await refused(call(alice, "POST", "/api/v1/submissions", { app: manifest() }), 403, "not_owner");
     await publish(bob, manifest("slate", "0.3.0"));
-    expect(await app()).toMatchObject({ owner_github_id: 2 });
+    expect(await app()).toMatchObject({ owner_account: 2 });
   });
 
   it("refuses the wrong user, a blocked one, the owner and an unknown app", async () => {
-    await publish(await signIn(1));
+    await publish(await signIn(1, "alice"));
+    await addAccount(2, "bob");
     await refused(transfer({ github_user_id: 2, github_login: "alice" }), 409, "login_mismatch");
     await refused(transfer({ github_user_id: 1, github_login: "alice" }), 409, "already_owner");
     await refused(transfer(BOB, "unknown"), 404, "not_found");
-    await refused(transfer({ github_user_id: ORGANIZATION, github_login: "example-org" }), 409, "not_a_user");
+    await refused(transfer({ account: keyOf(1) }), 409, "already_owner");
+    await refused(transfer({ github_user_id: 5, github_login: "example-org" }), 422, "invalid_request");
     // Not in Proto.
     await refused(transfer({ ...BOB, reason: "Sold" }), 422, "invalid_request");
     await block(2);
     await refused(transfer(BOB), 409, "blocked");
-    expect(await app()).toMatchObject({ owner_github_id: 1 });
+    expect(await app()).toMatchObject({ owner_account: 1 });
     expect(await log()).toHaveLength(1);
   });
 });
 
-describe("the check of a user's ID and login", () => {
+describe("how a request names a user", () => {
   const targets = ["/admins", "/blocked-publishers"] as const;
-  const user = (id: unknown, login: unknown, path: string) => ({
-    github_user_id: id, github_login: login, ...(path === "/admins" ? {} : { reason: "spam" }),
+  const body = (user: object, path: string) => ({ ...user, ...(path === "/admins" ? {} : { reason: "spam" }) });
+  const locations = async (path: string, user: object) =>
+    (await refused(post(path, body(user, path)), 422, "invalid_request")).errors?.map(({ location }) => location);
+  beforeEach(async () => {
+    for (const [id, login] of Object.entries(USERS)) await addAccount(Number(id), login);
   });
 
   it.each(targets)("applies to POST %s", async (path) => {
-    const problem = await refused(post(path, user(2, "alice", path)), 409, "login_mismatch");
-    expect(problem.detail).toContain("bob");
-    await refused(post(path, user(404, "alice", path)), 409, "login_mismatch");
-    await refused(post(path, user(ORGANIZATION, "example-org", path)), 409, "not_a_user");
-    const invalid = await refused(post(path, user(1.5, "", path)), 422, "invalid_request");
-    expect(invalid.errors?.map(({ location }) => location)).toEqual(["body.github_user_id", "body.github_login"]);
-    for (const id of [0, -1, "1/../2", "01", null]) await refused(post(path, user(id, "a", path)), 422, "invalid_request");
+    const github = (id: unknown, login: unknown) => ({ github_user_id: id, github_login: login });
+    await refused(post(path, body(github(2, "alice"), path)), 409, "login_mismatch");
+    expect(await locations(path, github(404, "alice"))).toEqual(["body.github_user_id"]);
+    expect(await locations(path, github(1.5, ""))).toEqual(["body.github_user_id", "body.github_login"]);
+    for (const id of [0, -1, "1/../2", "01", null]) await locations(path, github(id, "a"));
+    expect(await locations(path, {})).toEqual(["body.github_user_id", "body.github_login"]);
 
-    vi.spyOn(console, "error").mockReturnValue();
-    for (const answer of [
-      () => Promise.resolve(new Response("{}", { status: 403 })),
-      () => Promise.resolve(Response.json({ id: 9, login: "alice" })),
-      () => Promise.reject(new Error("down")),
-    ]) {
-      vi.spyOn(globalThis, "fetch").mockImplementationOnce(answer);
-      await refused(post(path, user(1, "alice", path)), 502, "github_error");
+    const account = keyOf(1);
+    expect(await locations(path, { account, ...github(1, "alice") })).toEqual(["body.account"]);
+    expect(await locations(path, { account, github_login: "alice" })).toEqual(["body.account"]);
+    for (const wrong of ["x", null, [], { ...account, handle: "alice" }]) {
+      expect(await locations(path, { account: wrong }), JSON.stringify(wrong)).toEqual(["body.account"]);
+    }
+    for (const issuer of [undefined, "", "https://evil.test", `${ISSUER}/`]) {
+      expect(await locations(path, { account: { ...account, issuer } }), issuer).toEqual(["body.account.issuer"]);
+    }
+    for (const subject of [undefined, "", " ", 1, "x".repeat(256), "a\nb"]) {
+      expect(await locations(path, { account: { ...account, subject } })).toEqual(["body.account.subject"]);
     }
     expect(await log()).toEqual([]);
   });
 
-  it("asks GitHub as the OAuth app if there is one", async () => {
-    const authorization = () => new Headers(github.mock.calls.at(-1)?.[1]?.headers).get("Authorization");
-    await empty(post("/admins", { github_user_id: 1, github_login: "alice" }));
-    expect(authorization()).toBeNull();
-    await empty(
-      call(root, "POST", `${ADMIN}/admins`, { github_user_id: "2", github_login: "bob" }, {
-        bindings: { ...bindings, GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" },
-      }),
-    );
-    expect(authorization()).toBe(`Basic ${btoa("id:secret")}`);
+  it.each(targets)("takes an account that never signed in at POST %s, and removes it by its key", async (path) => {
+    const stranger = { issuer: ISSUER, subject: "never seen/é" };
+    await empty(post(path, body({ account: stranger }, path)));
+    expect((await log())[0]).toMatchObject({ target_type: "user", target_id: stranger.subject, target_account: stranger });
+    expect((await read<{ items: object[] }>(path)).items).toContainEqual(expect.objectContaining({ account: { key: stranger } }));
+    const named = `?${new URLSearchParams(stranger).toString()}`;
+    await empty(remove(path + named));
+    await refused(remove(path + named), 404, "not_found");
+    for (const wrong of ["", `?subject=x`, `?issuer=https://evil.test&subject=x`, `?issuer=${encodeURIComponent(ISSUER)}`]) {
+      await refused(remove(path + wrong), 422, "invalid_request");
+    }
   });
 });
 
 describe("admins", () => {
   const CAROL = { github_user_id: "3", github_login: "carol" };
+  beforeEach(async () => {
+    for (const [id, login] of Object.entries(USERS)) await addAccount(Number(id), login);
+  });
 
   it("adds and removes them with audit entries", async () => {
     await empty(post("/admins", CAROL));
     const carol = await signIn(3, "Carol");
     expect(await read("/admins", carol)).toEqual({
       items: [
-        { github_user_id: "100", is_bootstrap: true },
+        { github_user_id: "100", github_login: "root", account: identity(ROOT, "root"), is_bootstrap: true },
         {
-          github_user_id: "3", github_login: "Carol", is_bootstrap: false, added_by_github_id: "100",
+          github_user_id: "3", github_login: "Carol", account: identity(3, "Carol"), is_bootstrap: false,
+          added_by_github_id: "100", added_by_account: identity(ROOT, "root"),
           created_at: expect.stringMatching(/Z$/) as string,
         },
       ],
@@ -524,8 +535,8 @@ describe("admins", () => {
     await empty(remove("/admins/3"));
     await refused(remove("/admins/3"), 404, "not_found");
     expect(await log()).toMatchObject([
-      { action: "remove_admin", target_type: "user", target_id: "3", details: { github_login: "Carol" } },
-      { action: "add_admin", target_type: "user", target_id: "3", details: { github_login: "Carol" } },
+      { action: "remove_admin", target_type: "user", target_id: subjectOf(3), target_account: keyOf(3), details: { github_login: "Carol" } },
+      { action: "add_admin", target_type: "user", target_id: subjectOf(3), target_account: keyOf(3), details: { github_login: "Carol" } },
     ]);
   });
 
@@ -548,9 +559,9 @@ describe("admins", () => {
     await refused(post("/blocked-publishers", { ...configured, reason: "x" }, bob), 409, "bootstrap_admin");
     expect(await read("/admins")).toMatchObject({ items: [{ github_user_id: "100" }, { github_user_id: "2" }], total: 2 });
     expect(await log()).toMatchObject([
-      { action: "remove_admin", actor_github_id: "2", target_id: "3", details: { github_login: "Carol" } },
-      { action: "add_admin", actor_github_id: "3", target_id: "2", details: { github_login: "bob" } },
-      { action: "add_admin", actor_github_id: "100", target_id: "3", details: { github_login: "Carol" } },
+      { action: "remove_admin", actor_github_id: "2", target_id: subjectOf(3), details: { github_login: "Carol" } },
+      { action: "add_admin", actor_github_id: "3", target_id: subjectOf(2), details: { github_login: "bob" } },
+      { action: "add_admin", actor_github_id: "100", target_id: subjectOf(3), details: { github_login: "Carol" } },
     ]);
   });
 
@@ -578,7 +589,8 @@ describe("blocked publishers", () => {
     expect(await read("/blocked-publishers")).toEqual({
       items: [
         {
-          github_user_id: "1", github_login: "alice", reason: "Spam", blocked_by_github_id: "100",
+          github_user_id: "1", github_login: "alice", account: identity(1, "alice"), reason: "Spam",
+          blocked_by_github_id: "100", blocked_by_account: identity(ROOT, "root"),
           created_at: expect.stringMatching(/Z$/) as string,
         },
       ],
@@ -588,13 +600,14 @@ describe("blocked publishers", () => {
     await refused(remove("/blocked-publishers/1"), 404, "not_found");
     await edit(alice, id, manifest("slate", "0.2.0"));
     expect(await log()).toMatchObject([
-      { action: "unblock_publisher", target_id: "1", details: { github_login: "alice", blocked_for: "Spam" } },
-      { action: "block_publisher", target_id: "1", details: { github_login: "alice", reason: "Spam" } },
+      { action: "unblock_publisher", target_id: subjectOf(1), details: { github_login: "alice", blocked_for: "Spam" } },
+      { action: "block_publisher", target_id: subjectOf(1), details: { github_login: "alice", reason: "Spam" } },
     ]);
   });
 
   it("never include an admin, who could lift their own block", async () => {
     const CAROL = { github_user_id: "3", github_login: "carol" };
+    await addAccount(3, "Carol");
     await addAdmin(3);
     const problem = await refused(post("/blocked-publishers", { ...CAROL, reason: "x" }), 409, "is_admin");
     expect(problem.detail).toContain("remove them as admin first");
@@ -604,7 +617,7 @@ describe("blocked publishers", () => {
     );
     expect(await log()).toEqual([]);
 
-    await empty(remove("/admins/3"));
+    await empty(remove(`/admins${query(3)}`));
     await empty(post("/blocked-publishers", { ...CAROL, reason: "x" }));
     // And a blocked user never becomes an admin.
     await refused(post("/admins", CAROL), 409, "blocked");
@@ -613,15 +626,16 @@ describe("blocked publishers", () => {
 
 describe("GET /api/v1/admin/audit-log", () => {
   it("pages from the newest entry", async () => {
-    for (const [id, login] of [[1, "alice"], [2, "bob"], [3, "carol"]]) {
+    for (const [id, login] of [[1, "alice"], [2, "bob"], [3, "carol"]] as const) {
+      await addAccount(id, login);
       await empty(post("/admins", { github_user_id: id, github_login: login }));
     }
     const page = async (query: string) => {
       const { items, total } = await read<{ items: AuditEntry[]; total: number }>(`/audit-log${query}`);
       return [total, ...items.map(({ target_id }) => target_id)];
     };
-    expect(await page("?limit=2")).toEqual([3, "3", "2"]);
-    expect(await page("?limit=2&page=2")).toEqual([3, "1"]);
+    expect(await page("?limit=2")).toEqual([3, subjectOf(3), subjectOf(2)]);
+    expect(await page("?limit=2&page=2")).toEqual([3, subjectOf(1)]);
     await refused(call(root, "GET", `${ADMIN}/audit-log?limit=51`), 400, "invalid_query");
   });
 });

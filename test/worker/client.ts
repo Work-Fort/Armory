@@ -46,17 +46,36 @@ export async function send(path: string, options: SendOptions = {}): Promise<Res
   return response;
 }
 
-/** Puts a session in D1 and returns its token. */
-export async function signIn(id: number, login = `user${String(id)}`, expires = "2999-01-01T00:00:00.000Z") {
+/** The configured issuer: see vitest.config.ts. */
+export const ISSUER = "https://id.test/realms/armory";
+export const subjectOf = (id: number) => `subject-${String(id)}`;
+export const addressOf = (id: number) => `user${String(id)}@mail.test`;
+/** How a request names a user by account. */
+export const keyOf = (id: number) => ({ issuer: ISSUER, subject: subjectOf(id) });
+
+/**
+ * Puts an account in D1 as if its user had signed in, or renames it. Its number is also its GitHub
+ * ID, as of a linked user from before accounts. `null` is an address that is not verified.
+ */
+export const addAccount = (id: number, login = `user${String(id)}`, email: string | null = addressOf(id)) =>
+  env.DB.prepare(
+    `INSERT INTO accounts (id, issuer, subject, handle, display_name, verified_email, github_user_id, github_login, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?1, ?4, '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z')
+     ON CONFLICT (id) DO UPDATE SET handle = ?4, github_login = ?4, verified_email = ?5`,
+  ).bind(id, ISSUER, subjectOf(id), login, email).run();
+
+/** Puts a session and its account in D1 and returns the session's token. */
+export async function signIn(id: number, login?: string, expires = "2999-01-01T00:00:00.000Z", email?: string | null) {
   const token = crypto.randomUUID().replaceAll("-", "") + "x".repeat(11);
-  await env.DB.prepare("INSERT INTO sessions VALUES (?, ?, ?, '2026-12-26T00:00:00.000Z', ?)")
-    .bind(await sha256Hex(token), id, login, expires)
+  await addAccount(id, login, email);
+  await env.DB.prepare("INSERT INTO sessions VALUES (?, ?, '2026-12-26T00:00:00.000Z', ?)")
+    .bind(await sha256Hex(token), id, expires)
     .run();
   return token;
 }
 
 export const block = (id: number) =>
-  env.DB.prepare("INSERT INTO blocked_publishers VALUES (?, 'x', 'spam', 1, '2026-12-26T00:00:00Z')").bind(id).run();
+  env.DB.prepare("INSERT INTO blocked_publishers VALUES (?, 'spam', 1, '2026-12-26T00:00:00Z')").bind(id).run();
 
 export const addAdmin = (id: number) =>
-  env.DB.prepare("INSERT INTO admins VALUES (?, 'x', 1, '2026-12-26T00:00:00Z')").bind(id).run();
+  env.DB.prepare("INSERT INTO admins VALUES (?, 1, '2026-12-26T00:00:00Z')").bind(id).run();

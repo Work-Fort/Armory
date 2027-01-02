@@ -7,7 +7,7 @@ import {
   type CatalogSecurityScan, type SecurityScanFinding, type SecurityScanReport,
 } from "@workfort/proto";
 import { SEMVER } from "./manifest";
-import { SCAN_MAX_AGE_DAYS } from "./security-findings";
+import { advisorySummary, SCAN_MAX_AGE_DAYS } from "./security-findings";
 import { policiesForReading } from "./security-policies";
 import { compareBytes } from "./verification-records";
 import { WRITE_OPTIONS } from "./wire";
@@ -114,6 +114,21 @@ export const scanColumn = (revisionId: string, env: Cloudflare.Env) => `(
 export interface ScanRow {
   /** From `scanColumn`. */
   security_scan: string | null;
+}
+
+/**
+ * The same for the public entry, with the advisory about it. Only what is published has one:
+ * src/worker/advisories.ts makes it from the same findings.
+ */
+export function readPublicScan(row: ScanRow): CatalogSecurityScan | undefined {
+  const scan = readScan(row);
+  // They are sorted by severity.
+  const [finding] = scan?.findings ?? [];
+  if (scan && finding?.severity === SecurityScanSeverity.CRITICAL) {
+    scan.advisoryId = finding.code;
+    scan.advisorySummary = advisorySummary(finding);
+  }
+  return scan;
 }
 
 /** CatalogSecurityScan from a column. Absent means that there was no scan, which is never a pass. */

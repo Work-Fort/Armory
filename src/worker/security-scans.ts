@@ -5,6 +5,8 @@
 // credential, and no session counts, so neither it nor a publisher can state a result.
 import { IngestSecurityScanResponseSchema, SecurityScanTargetKind, type SecurityScanReport } from "@workfort/proto";
 import { AUTOMATED_REVIEW } from "./audit";
+import { followAdvisories } from "./advisories";
+import { deliverAdvisories } from "./advisory-mail";
 import { reviewAutomatically } from "./automated-review";
 import { refuseBearer } from "./bearer";
 import { entryDigest } from "./entry-digest";
@@ -172,7 +174,7 @@ function catalogChanges(env: Cloudflare.Env, kind: Kind, id: string, now: string
        SELECT ?3, ?4, ?5, 'pause_installs', '${kind.noun}', e.id, ?2, json_object(
          'security_scan_id', n.id, 'entry_digest', n.entry_digest, 'security_report_digest', n.report_digest)
        ${published} AND ${pausesInstalls("n")} AND (o.id IS NULL OR NOT ${pausesInstalls("o")})`,
-    ).bind(id, now, `aud_${crypto.randomUUID()}`, AUTOMATED_REVIEW.id, AUTOMATED_REVIEW.login),
+    ).bind(id, now, `aud_${crypto.randomUUID()}`, AUTOMATED_REVIEW.githubId, AUTOMATED_REVIEW.githubLogin),
   ];
 }
 
@@ -265,18 +267,26 @@ async function ingestScan(request: Request, env: Cloudflare.Env): Promise<Respon
   return reviewed(env, ingest, await store(env, ingest, read));
 }
 
-/** Decides about the submission, if that is possible now. */
+/** How much mail is sent right away. The cron trigger sends the rest. */
+const MAIL_AT_ONCE = 40;
+
+/** Decides about the submission, if that is possible now, and warns about what is published. */
 async function reviewed(env: Cloudflare.Env, ingest: Ingest, response: Response): Promise<Response> {
   if (response.ok) {
     const row = await selectRecord(env, ingest).first<StoredRow>();
-    await reviewAutomatically(env, row?.kind === "workflow" ? WORKFLOWS : APPS, ingest.submission_id);
+    const kind = row?.kind === "workflow" ? WORKFLOWS : APPS;
+    await reviewAutomatically(env, kind, ingest.submission_id);
+    await followAdvisories(env, kind, ingest.submission_id);
   }
   return response;
 }
 
 /** Answers SECURITY_SCANS_PATH, or returns undefined for any other. Its caller is a service, as that of verificationsApi. */
-export async function securityScansApi(request: Request, env: Cloudflare.Env): Promise<Response | undefined> {
+export async function securityScansApi(request: Request, env: Cloudflare.Env, ctx: ExecutionContext): Promise<Response | undefined> {
   if (new URL(request.url).pathname !== SECURITY_SCANS_PATH) return undefined;
   if (request.method !== "POST") return methodNotAllowed("POST");
-  return noStore(await ingestScan(request, env));
+  const response = await ingestScan(request, env);
+  // The coordinator doesn't wait for the mail.
+  if (response.ok) ctx.waitUntil(deliverAdvisories(env, MAIL_AT_ONCE));
+  return noStore(response);
 }

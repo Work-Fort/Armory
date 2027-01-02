@@ -6,7 +6,7 @@ import { CatalogSecurityScanSchema, SecurityScanReportSchema } from "@workfort/p
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/worker/index";
 import { canonicalBindings } from "../../src/worker/evidence-bindings";
-import { blockingJson, precedenceOf, publicJson, readScan, scanColumn, type ScanRow } from "../../src/worker/security-records";
+import { blockingJson, precedenceOf, publicJson, readPublicScan, readScan, scanColumn, type ScanRow } from "../../src/worker/security-records";
 import { exampleManifest } from "../fixtures/example-app";
 import { morePolicies, scanVectors, type ScanSubmission } from "../fixtures/security-scan-vectors";
 import { exampleWorkflow } from "../fixtures/workflow-vectors";
@@ -28,7 +28,7 @@ async function submitApp(app: object = exampleManifest(), token = publisher): Pr
 
 const approveApp = (id: string, json: object = { revision: 1 }) => post(`submissions/${id}/approve`, json);
 const statusOf = (id: string) => env.DB.prepare(
-  "SELECT status, review_note, reviewed_by_github_id AS reviewed_by FROM submissions WHERE id = ?1 UNION ALL SELECT status, review_note, reviewed_by_github_id AS reviewed_by FROM workflow_submissions WHERE id = ?1",
+  "SELECT status, review_note, reviewed_by_account AS reviewed_by FROM submissions WHERE id = ?1 UNION ALL SELECT status, review_note, reviewed_by_account AS reviewed_by FROM workflow_submissions WHERE id = ?1",
 ).bind(id).first<{ status: string; review_note: string | null; reviewed_by: number | null }>();
 const verifyAll = (id: string) => Promise.all([addVerification(id, "linux/amd64"), addVerification(id, "linux/arm64")]);
 const codeOf = async (response: Promise<Response> | Response) => {
@@ -67,8 +67,8 @@ describe("the contract vectors of Proto", () => {
     const columns = isApp ? ["", ""] : [", bundle_sha256", ", 'x'"];
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO ${table} (id, ${key}, submitter_github_id, submitter_github_login, status, latest_revision, created_at, updated_at)
-         VALUES (?1, ?1, 1, 'x', ?2, ?3, '2027-01-01', '2027-01-01') ON CONFLICT (id) DO UPDATE SET status = ?2, latest_revision = ?3`,
+        `INSERT INTO ${table} (id, ${key}, submitter_account, status, latest_revision, created_at, updated_at)
+         VALUES (?1, ?1, 1, ?2, ?3, '2027-01-01', '2027-01-01') ON CONFLICT (id) DO UPDATE SET status = ?2, latest_revision = ?3`,
       ).bind(id, status, revision),
       env.DB.prepare(
         `INSERT INTO ${revisions} (id, submission_id, revision_number, manifest_json, created_at${columns[0] ?? ""})
@@ -136,8 +136,7 @@ describe("the contract vectors of Proto", () => {
     expect((row && readScan(row))?.advisoryId ?? null).toBe(current);
   });
 
-  // Armory has nowhere to record the ID of an advisory.
-  it.each(scanVectors.summaries.filter(({ advisory }) => advisory === undefined))("summary: $id", async ({ report_text, waiver, security_scan }) => {
+  it.each(scanVectors.summaries)("summary: $id", async ({ report_text, waiver, advisory, security_scan }) => {
     const report = fromJson(SecurityScanReportSchema, JSON.parse(scanVectors.report_texts[report_text] ?? "") as JsonValue);
     await insert({
       id: "a", entry_digest: report.entryDigest, status: security_scan.status, scanner_version: "x", policy_version: "1.0.0", db_version: "x",
@@ -151,7 +150,13 @@ describe("the contract vectors of Proto", () => {
       ]);
     }
     const row = await env.DB.prepare(`SELECT ${scanColumn("'r'", policyEnv)} AS security_scan`).first<ScanRow>();
-    expect(row && readScan(row)).toEqual(fromJson(CatalogSecurityScanSchema, security_scan));
+    if (!advisory) {
+      expect(row && readScan(row)).toEqual(fromJson(CatalogSecurityScanSchema, security_scan));
+      return;
+    }
+    // Armory words the summary of an advisory itself, from the finding.
+    const advisory_summary = "A crafted certificate can crash the process. Update openssl to 3.0.7 or later.";
+    expect(row && readPublicScan(row)).toEqual(fromJson(CatalogSecurityScanSchema, { ...security_scan, advisory_summary }));
   });
 });
 
@@ -431,7 +436,7 @@ describe("TestArmoryAutomatedReviewGate", () => {
 
     const other = await submissionOf(submit(exampleWorkflow("other")), 201);
     const report = await workflowReport(other.id);
-    await env.DB.prepare("INSERT INTO blocked_publishers VALUES (1, 'x', 'spam', 1, '2026-12-26T00:00:00Z')").run();
+    await env.DB.prepare("INSERT INTO blocked_publishers VALUES (1, 'spam', 1, '2026-12-26T00:00:00Z')").run();
     await postScan(report);
     expect((await statusOf(other.id))?.status).toBe("pending");
   });
@@ -611,7 +616,7 @@ describe("TestIsolatedScannerNoAuthority", () => {
 
       // Who gave the entry away reads no more about it.
       expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1 }))).toBe(200);
-      await env.DB.prepare(`UPDATE ${entry}s SET owner_github_id = 50`).run();
+      await env.DB.prepare(`UPDATE ${entry}s SET owner_account = 50`).run();
       expect((await read(`/api/v1/${path}/${id}`, publisher)).submission).not.toHaveProperty("security_scan");
     }
   });

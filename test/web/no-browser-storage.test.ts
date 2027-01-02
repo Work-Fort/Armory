@@ -86,12 +86,12 @@ describe("TestNoBrowserStorage", () => {
       serve(() => [200, { authenticated: false }]);
       history.replaceState(null, "", "/submit?from=abc");
       const app = show("armory-app");
-      const link = await find(app, "void-nav-bar a[href^='/auth/github']");
-      const hrefs = () => [...app.querySelectorAll("a[href^='/auth/github']")].map((a) => a.getAttribute("href"));
-      await vi.waitFor(() => { expect(hrefs()).toEqual(Array(2).fill("/auth/github?return_to=%2Fsubmit%3Ffrom%3Dabc")); });
+      const link = await find(app, "void-nav-bar a[href^='/auth/login']");
+      const hrefs = () => [...app.querySelectorAll("a[href^='/auth/login']")].map((a) => a.getAttribute("href"));
+      await vi.waitFor(() => { expect(hrefs()).toEqual(Array(2).fill("/auth/login?return_to=%2Fsubmit%3Ffrom%3Dabc")); });
       link.click();
       navigate("/");
-      await vi.waitFor(() => { expect(hrefs()).toEqual(["/auth/github"]); });
+      await vi.waitFor(() => { expect(hrefs()).toEqual(["/auth/login"]); });
       expect(touched).toEqual([]);
     });
 
@@ -102,10 +102,10 @@ describe("TestNoBrowserStorage", () => {
         render(signInButton(), root);
         return root.querySelector("a")?.getAttribute("href");
       };
-      expect(hrefAt("/")).toBe("/auth/github");
-      expect(hrefAt("/?q=a%26b&page=2")).toBe("/auth/github?return_to=%2F%3Fq%3Da%2526b%26page%3D2");
-      expect(hrefAt("/my-submissions")).toBe("/auth/github?return_to=%2Fmy-submissions");
-      expect(hrefAt("/workflows/purchases/steps")).toBe("/auth/github?return_to=%2Fworkflows%2Fpurchases%2Fsteps");
+      expect(hrefAt("/")).toBe("/auth/login");
+      expect(hrefAt("/?q=a%26b&page=2")).toBe("/auth/login?return_to=%2F%3Fq%3Da%2526b%26page%3D2");
+      expect(hrefAt("/my-submissions")).toBe("/auth/login?return_to=%2Fmy-submissions");
+      expect(hrefAt("/workflows/purchases/steps")).toBe("/auth/login?return_to=%2Fworkflows%2Fpurchases%2Fsteps");
       expect(touched).toEqual([]);
     });
 
@@ -146,7 +146,7 @@ describe("TestNoBrowserStorage", () => {
         navigate(`/workflows/purchases/${list}`);
         await vi.waitFor(() => {
           expect(app.querySelector("armory-workflow-preview")).toBeNull();
-          expect(app.querySelector("void-nav-bar a[href^='/auth/github']")?.getAttribute("href")).toContain(list);
+          expect(app.querySelector("void-nav-bar a[href^='/auth/login']")?.getAttribute("href")).toContain(list);
         });
       }
       expect(touched).toEqual([]);

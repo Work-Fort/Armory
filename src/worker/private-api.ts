@@ -2,7 +2,7 @@
 // Everything that depends on who is asking. Nothing here is cached or readable
 // from another origin.
 import { adminRoute } from "./admin";
-import { githubCallback, githubSignIn, logout, me } from "./auth";
+import { logout, me, signIn, signInCallback } from "./auth";
 import { uploadIcon } from "./icons";
 import { errorResponse, methodNotAllowed, noStore } from "./responses";
 import { requireAdmin } from "./session";
@@ -14,6 +14,7 @@ import {
   withdrawSubmission,
 } from "./submissions";
 import { createEvidenceUrl, getVerification, listOwnVerifications } from "./verification-reads";
+import { listWatchlist, unwatchEntry, watchEntry } from "./watchlist";
 import {
   createWorkflowSubmission, getWorkflowSubmission, listMyWorkflowSubmissions, updateWorkflowSubmission,
   withdrawWorkflowSubmission,
@@ -55,14 +56,16 @@ const readable = (handler: Handler): Methods => ({ GET: handler, HEAD: handler }
 function route(pathname: string): Methods | undefined {
   switch (pathname) {
     // No HEAD for the two that set cookies.
-    case "/auth/github":
-      return { GET: githubSignIn };
-    case "/auth/github/callback":
-      return { GET: githubCallback };
+    case "/auth/login":
+      return { GET: signIn };
+    case "/auth/callback":
+      return { GET: signInCallback };
     case "/auth/logout":
       return { POST: logout };
     case "/api/v1/me":
       return readable(me);
+    case "/api/v1/watchlist":
+      return { ...readable(listWatchlist), POST: watchEntry, DELETE: unwatchEntry };
     case "/api/v1/icons":
       return { POST: uploadIcon };
     case "/api/v1/submissions":

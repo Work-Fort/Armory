@@ -55,7 +55,7 @@ describe("TestArmoryWorkflowManifestAndDigest: publishing", () => {
 
   it("answers to every origin, from the cache of the edge, and with 304 for what is known", async () => {
     await publish();
-    for (const [path, key] of [["/catalog.json"], ["/api/v1/workflows", listKey()], ["/api/v1/workflows/purchases"], ["/api/v1/workflow-categories"], [await bundlePath(FULL)]] as [string, string?][]) {
+    for (const [path, key] of [["/catalog.json"], ["/api/v1/workflows", listKey()], ["/api/v1/workflow-categories"], [await bundlePath(FULL)]] as [string, string?][]) {
       const response = await read(path, {}, key);
       expect([response.status, response.headers.get("Access-Control-Allow-Origin")], path).toEqual([200, "*"]);
       expect(response.headers.get("Cache-Control"), path).toMatch(/^public, max-age=/);
@@ -64,6 +64,11 @@ describe("TestArmoryWorkflowManifestAndDigest: publishing", () => {
       expect((await read(path, { "If-None-Match": etag }, key)).status, path).toBe(304);
       expect(await caches.default.match(ORIGIN + (key ?? path)), path).toBeDefined();
     }
+    // Whoever installs it asks here whether that is paused, so no copy may be older than D1.
+    const detail = await read("/api/v1/workflows/purchases");
+    expect([detail.status, detail.headers.get("Access-Control-Allow-Origin"), detail.headers.get("Cache-Control")]).toEqual([200, "*", "no-store"]);
+    expect((await read("/api/v1/workflows/purchases", { "If-None-Match": detail.headers.get("ETag") ?? "" })).status).toBe(304);
+    expect(await caches.default.match(`${ORIGIN}/api/v1/workflows/purchases`)).toBeUndefined();
     expect((await read("/api/v1/workflows/gone")).status).toBe(404);
     expect((await read("/api/v1/workflows?page=0")).status).toBe(400);
     expect((await read("/workflows/sha256/nothing.json")).status).toBe(404);
@@ -100,7 +105,7 @@ describe("TestArmoryWorkflowManifestAndDigest: publishing", () => {
     await submissionOf(approve(mine.id));
     await refused(approve(other.id), 409, "not_pending");
     // As if it had been edited while the first was approved.
-    await env.DB.prepare("UPDATE workflow_submissions SET status = 'pending', submitter_github_id = 1 WHERE id = ?").bind(other.id).run();
+    await env.DB.prepare("UPDATE workflow_submissions SET status = 'pending', submitter_account = 1 WHERE id = ?").bind(other.id).run();
     await refused(approve(other.id), 409, "version_taken");
     expect((await catalog()).workflows[0]?.bundle_digest).toBe(fullBundle.bundle_digest);
   });

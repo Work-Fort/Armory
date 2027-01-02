@@ -80,6 +80,11 @@ export class Fields {
     return "";
   }
 
+  /** The value as it was sent. Check it yourself. */
+  raw(key: string): unknown {
+    return this.input[key];
+  }
+
   optionalText(key: string, rule: Omit<TextRule, "optional">): string | undefined {
     return this.input[key] === undefined ? undefined : this.text(key, rule);
   }

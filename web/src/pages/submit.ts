@@ -134,7 +134,7 @@ export class SubmitPage extends View<State> {
   };
 
   protected override render() {
-    const gate = publisherGate("Publishers sign in with GitHub, so that every app has an owner.");
+    const gate = publisherGate("Publishers sign in, so that every app has an owner.");
     const { editing, loadError } = this.state;
     return html`
       <void-page width="column">

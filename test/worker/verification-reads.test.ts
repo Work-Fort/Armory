@@ -19,7 +19,7 @@ import {
   readVectors, storedRecord, type ReadRequest, type ReadView, type StoredRecord,
 } from "../fixtures/verification-read-vectors";
 import { VECTOR_STORE, vectorSuites } from "../fixtures/verification-vectors";
-import { addAdmin, block, ORIGIN, send, signIn } from "./client";
+import { addAccount, addAdmin, block, ORIGIN, send, signIn } from "./client";
 import { addScan } from "./scans";
 import { publicDigests } from "./public";
 
@@ -73,13 +73,14 @@ interface SubmissionOptions {
   platforms?: string[];
 }
 
-function addSubmission(id: string, { app = "example-app", submitter = 10, status = "approved", revisions, platforms }: SubmissionOptions) {
+async function addSubmission(id: string, { app = "example-app", submitter = 10, status = "approved", revisions, platforms }: SubmissionOptions) {
   const manifest = exampleManifest(app);
   if (platforms) manifest.container.platforms = platforms;
+  await addAccount(submitter, "example-org");
   return env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status, latest_revision,
-         created_at, updated_at) VALUES (?, ?, ?, 'example-org', ?, ?, ?, ?)`,
+      `INSERT INTO submissions (id, app_id, submitter_account, status, latest_revision,
+         created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, app, submitter, status, revisions.length, NOW, NOW),
     ...revisions.map((revision, i) =>
       env.DB.prepare(
@@ -92,7 +93,7 @@ function addSubmission(id: string, { app = "example-app", submitter = 10, status
 
 const addApp = (id: string, owner: number, revision: string, status = "published") =>
   env.DB.prepare(
-    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+    `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
        description, status, published_revision_id, created_at, updated_at)
      VALUES (?, ?, 'x', ?, 'c', 'l', 't', 'd', ?, ?, ?, ?)`,
   ).bind(id, owner, JSON.stringify(exampleManifest(id)), status, revision, NOW, NOW).run();
@@ -203,7 +204,7 @@ describe("reading results", () => {
       if ("now" in step) vi.useFakeTimers({ toFake: ["Date"], now: new Date(step.now) });
       if ("transfer" in step) {
         const { app_id, owner } = step.transfer;
-        await env.DB.prepare("UPDATE apps SET owner_github_id = ? WHERE id = ?").bind(owner, app_id).run();
+        await env.DB.prepare("UPDATE apps SET owner_account = ? WHERE id = ?").bind(owner, app_id).run();
       } else if ("view" in step) {
         await views(step);
       } else if ("path" in step) {
@@ -418,7 +419,7 @@ describe("the catalog", () => {
     const token = await signIn(ADMIN);
     const records = new Map(catalog.steps.flatMap(({ record }) => (record?.id === undefined ? [] : [[record.id, record] as const])));
     let etag = (await open("/catalog.json")).headers.get("ETag");
-    expect(etag).toBe('"7-7"');
+    expect(etag).toBe('"8-7"');
     for (const step of catalog.steps) {
       const before = await meta();
       // An admin acts a minute after the last record.

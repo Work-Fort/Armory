@@ -2,6 +2,7 @@
 // The frame around every page: the header, and the page that belongs to the path.
 import { html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
+import { userName } from "./lib/account";
 import { overflowMenu } from "./lib/overflow";
 import { router, startRouter } from "./lib/router";
 import { session } from "./lib/session";
@@ -76,7 +77,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     // search, and the lists of a workflow belong to its page.
     const isList = path === "/" || path === "/workflows";
     const place = WORKFLOW.exec(path)?.[1] ?? path;
-    const key = [place, isList ? "" : location.search, known, user?.githubUserId, user?.isAdmin, user?.isBlocked].join(" ");
+    const key = [place, isList ? "" : location.search, known, user?.account?.key?.subject, user?.isAdmin, user?.isBlocked].join(" ");
     return html`
       <void-shell>
         <void-nav-bar sticky aria-label="Primary" ?data-one-line=${user !== undefined}>
@@ -86,7 +87,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
           </void-nav-links>
           <void-spacer></void-spacer>
           ${!known ? nothing : user
-            ? html`<span class="user">${user.githubLogin}</span>
+            ? html`<span class="user">${userName(user.account, user.githubLogin)}</span>
                 ${overflowMenu("More actions", more, {
                   label: this.state.signOutError ? "Sign out failed, try again" : "Sign out",
                   run: this.signOut,

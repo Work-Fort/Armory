@@ -5,9 +5,10 @@ import {
   CatalogWorkflowSchema, fromWireJson, GetCatalogWorkflowResponseSchema, ListCatalogWorkflowsResponseSchema,
   type CatalogWorkflow,
 } from "@workfort/proto";
+import { accountColumn, ownerNames, readAccount } from "./accounts";
 import { CACHE_CONTROL, json, listPublished } from "./listing";
-import { notFound } from "./responses";
-import { readScan, scanColumn, type ScanRow } from "./security-records";
+import { noStore, notFound } from "./responses";
+import { readPublicScan, scanColumn, type ScanRow } from "./security-records";
 import { JSON_TYPE } from "./wire";
 import { workflowDigest } from "./workflow-manifest";
 
@@ -21,7 +22,8 @@ export interface WorkflowRow {
 export type PublishedWorkflowRow = WorkflowRow & ScanRow;
 
 interface ListedRow extends PublishedWorkflowRow {
-  owner_github_login: string;
+  /** For `readAccount`. */
+  owner: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -30,7 +32,7 @@ const publishedColumns = (env: Cloudflare.Env) =>
   `workflows.manifest_json, workflows.icon_sha256, workflows.icon_ext,
    ${scanColumn("workflows.published_revision_id", env)} AS security_scan`;
 const listedColumns = (env: Cloudflare.Env) =>
-  `${publishedColumns(env)}, workflows.owner_github_login, workflows.created_at, workflows.updated_at`;
+  `${publishedColumns(env)}, ${accountColumn("workflows.owner_account")} AS owner, workflows.created_at, workflows.updated_at`;
 
 const hexOf = (digest: string) => digest.replace("sha256:", "");
 
@@ -53,14 +55,14 @@ export const selectPublishedWorkflows = (env: Cloudflare.Env) =>
 /** A published workflow as the public sees it. */
 export async function publishedWorkflow(row: PublishedWorkflowRow, origin: string): Promise<CatalogWorkflow> {
   const workflow = await catalogWorkflow(row, origin);
-  const scan = readScan(row);
+  const scan = readPublicScan(row);
   if (scan) workflow.securityScan = scan;
   return workflow;
 }
 
 const listed = async (row: ListedRow, origin: string) => ({
   workflow: await publishedWorkflow(row, origin),
-  ownerLogin: row.owner_github_login,
+  ...ownerNames(readAccount(row.owner)),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -78,7 +80,7 @@ export async function workflowDetail(env: Cloudflare.Env, origin: string, id: st
   const row = await env.DB.prepare(`SELECT ${listedColumns(env)} FROM workflows WHERE id = ? AND status = 'published'`)
     .bind(id)
     .first<ListedRow>();
-  return row ? json(GetCatalogWorkflowResponseSchema, { workflow: await listed(row, origin) }) : notFound();
+  return row ? noStore(await json(GetCatalogWorkflowResponseSchema, { workflow: await listed(row, origin) })) : notFound();
 }
 
 /** GET /workflows/sha256/{hex}.json: the exact bytes, only while a published workflow has them. */

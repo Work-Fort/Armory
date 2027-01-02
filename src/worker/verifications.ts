@@ -3,6 +3,7 @@
 // the service that coordinated the run. The checks and their order are those of
 // workfort/armory/v1/verification.proto.
 import { IngestVerificationResponseSchema, ShellChannel, VerificationOutcome } from "@workfort/proto";
+import { followAdvisories } from "./advisories";
 import { reviewAutomatically } from "./automated-review";
 import { refuseBearer } from "./bearer";
 import { readAtMost } from "./body";
@@ -307,7 +308,11 @@ async function tryStore(
 
 /** The result can be the last one that the automated review of the app waited for. */
 async function reviewed(env: Cloudflare.Env, { submission_id }: Ingest, response: Response): Promise<Response> {
-  if (response.ok) await reviewAutomatically(env, APPS, submission_id);
+  if (response.ok) {
+    await reviewAutomatically(env, APPS, submission_id);
+    // What that published can be the fix for an older release.
+    await followAdvisories(env, APPS, submission_id);
+  }
   return response;
 }
 

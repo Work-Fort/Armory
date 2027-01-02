@@ -24,8 +24,8 @@ const UINT32_MAX = 0xffff_ffff;
  * transfer of an entry gives them to its new owner and takes them from the old one.
  */
 export const resultsOwnerOf = ({ entries, key }: Kind) => `CASE s.status WHEN 'approved'
-  THEN coalesce((SELECT a.owner_github_id FROM ${entries} AS a WHERE a.id = s.${key}), s.submitter_github_id)
-  ELSE s.submitter_github_id END`;
+  THEN coalesce((SELECT a.owner_account FROM ${entries} AS a WHERE a.id = s.${key}), s.submitter_account)
+  ELSE s.submitter_account END`;
 export const RESULTS_OWNER = resultsOwnerOf(APPS);
 
 export const mayRead = (user: User, owner: number) => user.isAdmin || user.id === owner;

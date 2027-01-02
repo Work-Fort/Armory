@@ -44,7 +44,7 @@ const needsWaiver = (kind: Kind, env: Cloudflare.Env) => `EXISTS (
  * version would come back, or a fix be rejected.
  */
 const canReopen = (kind: Kind, env: Cloudflare.Env) => `(
-  s.status = 'rejected' AND s.reviewed_by_github_id IS NULL AND ${needsWaiver(kind, env)}
+  s.status = 'rejected' AND s.reviewed_by_account IS NULL AND ${needsWaiver(kind, env)}
   AND NOT EXISTS (SELECT 1 FROM ${kind.submissions} AS o WHERE o.${kind.key} = s.${kind.key} AND o.id <> s.id
     AND (o.status = 'pending' OR (o.status = 'approved' AND (o.created_at > s.created_at OR o.reviewed_at >= s.reviewed_at)))))`;
 
