@@ -167,7 +167,7 @@ code {
   color: #fff;
 }
 
-.app-icon[data-category="finance"] {
+.app-icon[data-category="approvals"] {
   background: #be185d;
 }
 
@@ -175,11 +175,7 @@ code {
   background: #b45309;
 }
 
-.app-icon[data-category="people"] {
-  background: #0f766e;
-}
-
-.app-icon[data-category="design"] {
+.app-icon[data-category="planning"] {
   background: #6d28d9;
 }
 
@@ -191,7 +187,7 @@ code {
   background: #475569;
 }
 
-.app-icon[data-category="planning"] {
+.app-icon[data-category="other"] {
   background: #a16207;
 }
 
@@ -945,11 +941,6 @@ armory-submit-workflow form {
 .sent {
   display: grid;
   gap: var(--void-gap-group);
-}
-
-/* The notice stands right above the page with the form. */
-.ended {
-  padding-block-end: 0;
 }
 
 /* Boxes like the one of .rows. */

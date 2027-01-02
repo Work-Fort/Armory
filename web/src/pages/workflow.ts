@@ -8,6 +8,7 @@ import { checkAlert, checkFacts, checkFindings, pausedText } from "../lib/securi
 import { orderTags } from "../lib/tags";
 import { backLink, empty, failure, loading, outsideLink, View } from "../lib/view";
 import { loadBundle, needsOf } from "../lib/workflow";
+import { workflowCategory } from "../lib/workflow-choices";
 import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
 import { listOf, partRows, type ViewPart } from "../lib/workflow-views";
@@ -145,7 +146,7 @@ function facts(workflow: CatalogWorkflow, bundle: WorkflowBundle | undefined) {
             ${author ? fact("Made by", author.url ? outsideLink(author.url, author.name) : author.name) : nothing}
             ${fact("License", license)}
             ${needs === "" ? nothing : fact("Needs", needs)}
-            ${fact("Tags", html`<span class="pills tags">${tags.map(tagBadge)}</span>`)}
+            ${fact("Tags", html`<span class="pills tags">${tags.map((tag) => tagBadge(tag === workflow.category ? workflowCategory(tag) : tag))}</span>`)}
           </dl>
         </void-description-list>
       </void-panel-body>

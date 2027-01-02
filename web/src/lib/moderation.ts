@@ -90,6 +90,11 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
     return appIcon(entry.iconUrl);
   }
 
+  /** The category's name for people. */
+  protected categoryLabel(category: string): string {
+    return category;
+  }
+
   protected abstract search(query: string): Promise<PublishedList>;
   protected state: ListState<PublishedList> & PublishedState = {
     q: "", reason: "", user: { id: "" }, busy: false, done: "", delisted: new Set(),
@@ -163,7 +168,7 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
               <tr>
                 <td><a class="app-link" href=${`/${this.names.many}/${entry.id}`}>${this.icon(entry)}<span>${entry.label} <span class="muted">${entry.version}</span></span></a></td>
                 <td>${ownerHandle ?? ownerDisplayName ?? ownerLogin}</td>
-                <td>${entry.category}</td>
+                <td>${this.categoryLabel(entry.category)}</td>
                 <td class="nowrap">${date(updatedAt)}</td>
                 <td>
                   ${this.state.delisted.has(entry.id)

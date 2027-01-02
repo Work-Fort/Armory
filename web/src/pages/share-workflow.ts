@@ -12,7 +12,8 @@ import { ApiError, call, errorText, locationOf } from "../lib/api";
 import { handoff } from "../lib/handoff";
 import { navigate } from "../lib/router";
 import { session } from "../lib/session";
-import { backLink, failure, loading, publisherGate, valueOf, View } from "../lib/view";
+import { backLink, empty, failure, loading, publisherGate, valueOf, View } from "../lib/view";
+import { CHOICE_FIELDS, choiceField } from "../lib/workflow-choices";
 import { checkWorkflow, draftFromHandoff, entryOf, type WorkflowDraft } from "../lib/workflow-draft";
 import { ALL_PARTS, partOf, partRows, type ViewPart } from "../lib/workflow-views";
 import "./submit-workflow";
@@ -39,8 +40,8 @@ const FIELDS: Record<string, { label: string; helper?: string; optional?: true }
   tagline: { label: "Tagline", helper: "One line for the workflow's card" },
   description: { label: "Description", helper: "Plain text. Line breaks are kept" },
   version: { label: "Version" },
-  category: { label: "Category", helper: "Such as productivity" },
-  license: { label: "License", helper: "Such as Apache-2.0" },
+  category: { label: "Category" },
+  license: { label: "License" },
   tags: { label: "Tags", helper: "Optional lowercase words separated by commas, such as chat, agents", optional: true },
   "author.name": { label: "Author" },
   repo_url: { label: "Repository", optional: true },
@@ -181,15 +182,10 @@ export class ShareWorkflowPage extends View<State> {
   protected override render() {
     const { draft, error } = this.state;
     if (this.token === undefined && this.params.get("draft") === null) {
-      return html`
-        ${this.params.get("handoff") === "ended" ? html`
-          <void-page width="column" class="ended">
-            <void-alert color="warning" data-ended>
-              <void-alert-title>This link has ended</void-alert-title>
-              <void-alert-description>Share the workflow again from Workflows, or choose its file below.</void-alert-description>
-            </void-alert>
-          </void-page>` : nothing}
-        <armory-submit-workflow></armory-submit-workflow>`;
+      if (this.params.get("handoff") !== "ended") return html`<armory-submit-workflow></armory-submit-workflow>`;
+      return html`<void-page width="column" data-ended>
+        ${empty("Please start again from Workflows", "This link no longer works. Nothing was sent.",
+          html`<void-button><a href=${PAGE}>Use a file</a></void-button>`)}</void-page>`;
     }
     const gate = session.known && !session.user && this.token !== undefined
       ? undefined : publisherGate("Publishers sign in, so that every workflow has an owner.");
@@ -263,15 +259,19 @@ export class ShareWorkflowPage extends View<State> {
     const all = [...refused, ...this.check(draft).problems];
     const problem = all.find(([at]) => fieldOf(at) === path)?.[1];
     const isShown = checked || refused.size > 0 || Boolean(draft.text[path]);
-    const change = (event: Event) => {
+    const change = (value: string) => {
       const left = new Map([...refused].filter(([at]) => fieldOf(at) !== path));
-      this.set({ draft: { ...draft, text: { ...draft.text, [path]: valueOf(event) } }, refused: left });
+      this.set({ draft: { ...draft, text: { ...draft.text, [path]: value } }, refused: left });
     };
+    const error = isShown ? (problem ?? nothing) : nothing;
+    const list = CHOICE_FIELDS.get(path);
+    if (list) return choiceField(path, list, draft.text[path], error, change);
+    const input = (event: Event) => { change(valueOf(event)); };
     return html`
-      <void-field label=${label} ?required=${!optional} error=${isShown ? (problem ?? nothing) : nothing}>
+      <void-field label=${label} ?required=${!optional} error=${error}>
         ${path === "description"
-          ? html`<void-textarea rows="4" data-field=${path} .value=${draft.text[path] ?? ""} @void-input=${change}></void-textarea>`
-          : html`<void-input data-field=${path} autocomplete="off" autocapitalize="none" .value=${draft.text[path] ?? ""} @void-input=${change}></void-input>`}
+          ? html`<void-textarea rows="4" data-field=${path} .value=${draft.text[path] ?? ""} @void-input=${input}></void-textarea>`
+          : html`<void-input data-field=${path} autocomplete="off" autocapitalize="none" .value=${draft.text[path] ?? ""} @void-input=${input}></void-input>`}
         ${helper === undefined ? nothing : html`<void-field-helper>${helper}</void-field-helper>`}
       </void-field>`;
   }

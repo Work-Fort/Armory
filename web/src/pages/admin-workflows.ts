@@ -15,6 +15,7 @@ import { diffJson, type DiffRow } from "../lib/diff";
 import { ListView, type ListState } from "../lib/list-view";
 import { LIMIT, PublishedView, type Published, statusControl, warningPills } from "../lib/moderation";
 import { backLink, date, empty, failure, loading, problemList, statusState } from "../lib/view";
+import { workflowCategory } from "../lib/workflow-choices";
 import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
 import { abilityList, instructionList, stepList } from "../lib/workflow-views";
@@ -84,6 +85,10 @@ export class PublishedWorkflowsPage extends PublishedView {
 
   protected override icon(entry: Published) {
     return workflowIcon(entry);
+  }
+
+  protected override categoryLabel(category: string) {
+    return workflowCategory(category);
   }
 
   protected async search(search: string) {

@@ -11,6 +11,7 @@ import type { Icon } from "../lib/icon-upload";
 import { navigate } from "../lib/router";
 import { session } from "../lib/session";
 import { detailOf, failure, kindSwitch, loading, problemList, publisherGate, valueOf, View } from "../lib/view";
+import { CHOICE_FIELDS, choiceField } from "../lib/workflow-choices";
 import { checkWorkflow, draftFromWorkflow, emptyWorkflow, entryOf, type WorkflowDraft } from "../lib/workflow-draft";
 import "../lib/workflow-preview";
 import { abilityList, instructionList } from "../lib/workflow-views";
@@ -173,6 +174,7 @@ export class SubmitWorkflowPage extends View<State> {
     const all = new Map([...refused, ...problems]);
     const problemOf = (path: string) => (checked || refused.has(path) || draft.text[path] ? (all.get(path) ?? nothing) : nothing);
     const tagsPath = [...all.keys()].find((path) => /^tags(?:\[|$)/.test(path)) ?? "tags";
+    const category = CHOICE_FIELDS.get("category");
     const text = (path: string, label: string, { helper = "", required = false, type = "text", placeholder = "" } = {}) => html`
       <void-field label=${label} ?required=${required} error=${path === "tags" && draft.text.tags ? (all.get(tagsPath) ?? nothing) : problemOf(path)}>
         <void-input type=${type} data-field=${path} placeholder=${placeholder || nothing} autocomplete="off" autocapitalize="none"
@@ -205,7 +207,7 @@ export class SubmitWorkflowPage extends View<State> {
           </void-field>
           <div class="pair">
             ${text("version", "Version", { required: true })}
-            ${text("category", "Category", { required: true, helper: "Such as productivity" })}
+            ${category && choiceField("category", category, draft.text.category, problemOf("category"), (value) => { this.setText("category", value); })}
             ${text("license", "License", { required: true, helper: "Such as Apache-2.0" })}
           </div>
           ${text("tags", "Tags", { helper: "Optional lowercase words separated by commas, such as chat, agents" })}

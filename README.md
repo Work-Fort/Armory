@@ -75,7 +75,7 @@ The Workflows app shares a workflow through the website (`src/worker/workflow-ha
 
 - **Limits:** a handoff ends after 15 minutes. One client (an IPv4 address or an IPv6 /64) can have 20 waiting, and all together 2000. A draft ends after 24 hours, and an account has at most 10.
 - **Nothing in the browser:** the token is only in the memory of the page, and everything else in D1. D1 has only the token's SHA-256.
-- **Without a handoff**, `/submit-workflow` takes the file, as `/submit/workflow` does.
+- **Without a handoff**, `/submit-workflow` takes the file, as `/submit/workflow` does. After a link that no longer works, the page says to start again from Workflows, and takes the file only if asked.
 
 ## Sign-in and publisher API
 

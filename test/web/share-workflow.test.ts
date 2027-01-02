@@ -7,7 +7,7 @@ import "../../web/src/app";
 import { handoff } from "../../web/src/lib/handoff";
 import { session } from "../../web/src/lib/session";
 import { bundleWith, exampleWorkflow, fullBundle } from "../fixtures/workflow-vectors";
-import { find, show, type, type Call } from "./setup";
+import { choose, find, show, type Call } from "./setup";
 
 const TOKEN = "t".repeat(43);
 const ME = {
@@ -98,18 +98,20 @@ describe("TestWorkflowPublisherBoundary on the website", () => {
     await find(app, "[data-row]");
   });
 
-  it("says that a used or ended link has ended, and takes the file instead", async () => {
+  it("says to start again when a link no longer works, and takes the file only if asked", async () => {
     serve(() => undefined);
     for (const path of [`/submit-workflow#handoff=${TOKEN}`, "/submit-workflow#handoff=x", "/submit-workflow?draft=gone", "/submit-workflow?handoff=ended"]) {
       const app = open(path);
-      await find(app, "[data-ended]");
-      await find(app, "armory-submit-workflow void-dropzone");
+      const page = await find(app, "[data-ended]");
+      expect(text(page)).toBe("Please start again from Workflows This link no longer works. Nothing was sent. Use a file");
       expect(location.search).toBe("?handoff=ended");
+      expect(app.querySelector("armory-submit-workflow, void-dropzone, form")).toBeNull();
+      (await find(page, "a")).click();
+      await find(app, "armory-submit-workflow void-dropzone");
+      expect(location.pathname + location.search).toBe("/submit-workflow");
+      expect(app.querySelector("[data-ended]")).toBeNull();
       app.remove();
     }
-    const app = open("/submit-workflow");
-    await find(app, "armory-submit-workflow void-dropzone");
-    expect(app.querySelector("[data-ended]")).toBeNull();
   });
 
   it("starts afresh when another link opens in the same tab", async () => {
@@ -155,9 +157,35 @@ describe("check and send", () => {
     expect(text(app)).not.toMatch(/—|a person|our team|\bsafe\b|\bsecure\b/i);
   });
 
+  it("starts the license at no choice, and never chooses for the publisher", async () => {
+    const { app, calls } = await openDraft();
+    expect(texts(app, "[data-field=license] option")).toEqual([
+      "Choose a license", "Apache-2.0", "MIT", "BSD-3-Clause", "MPL-2.0", "GPL-3.0-only", "CC0-1.0",
+    ]);
+    const select = app.querySelector<HTMLSelectElement>("[data-field=license] select");
+    expect([select?.value, select?.options[0]?.disabled]).toEqual(["", true]);
+    expect(app.querySelector("void-field")?.hasAttribute("error")).toBe(false);
+    expect(text(app)).not.toContain("Use a file");
+    sendForm(app);
+    await vi.waitFor(() => { expect(app.querySelector("void-field")?.getAttribute("error")).toBe("is required"); });
+    expect(calls.some(({ method }) => method === "POST")).toBe(false);
+  });
+
+  it("asks for the category if the one that came isn't in the list", async () => {
+    for (const category of ["Finance", ""]) {
+      const { app } = await openDraft(undefined, draftAnswer({ ...METADATA, category }));
+      expect([...app.querySelectorAll<HTMLOptionElement>("[data-field=category] option")].map(({ value }) => value)).toEqual(["", "approvals", "development", "operations", "planning", "support", "other"]);
+      expect(texts(app, "[data-field=category] option")).toEqual([
+        "Choose a category", "Approvals", "Development", "Operations", "Planning", "Support", "Other",
+      ]);
+      expect(app.querySelector<HTMLSelectElement>("[data-field=category] select")?.value).toBe("");
+      app.remove();
+    }
+  });
+
   it("opens each part, and keeps what was entered", async () => {
     const { app, calls } = await openDraft();
-    type(await find(app, "[data-field=license]"), "MIT");
+    choose(await find(app, "[data-field=license]"), "MIT");
     for (const [part, title, inside] of [
       ["screens", "Screens", ".preview-frame"], ["steps", "Steps", "[data-step]"], ["permissions", "What it may do", "[data-ability]"],
       ["instructions", "What agents are told", "[data-instruction]"],
@@ -168,8 +196,9 @@ describe("check and send", () => {
       (await find(app, ".back")).click();
       await find(app, "[data-row]");
     }
-    expect(app.querySelector<HTMLInputElement>("[data-field=license]")?.value).toBe("MIT");
     expect(calls).toHaveLength(1);
+    sendForm(app);
+    await vi.waitFor(() => { expect(calls.at(-1)).toMatchObject({ method: "POST", body: { workflow: { license: "MIT" } } }); });
   });
 
   it("sends the exact bundle only after Send, and then shows the progress", async () => {
@@ -177,7 +206,7 @@ describe("check and send", () => {
     sendForm(app);
     await vi.waitFor(() => { expect(app.querySelector("void-field")?.getAttribute("error")).toBe("is required"); });
     expect(calls.some(({ method }) => method === "POST")).toBe(false);
-    type(await find(app, "[data-field=license]"), "Apache-2.0");
+    choose(await find(app, "[data-field=license]"), "Apache-2.0");
     sendForm(app);
     await find(app, ".progress");
     expect(location.pathname).toBe("/my-submissions/workflows/wsub_1");
@@ -200,8 +229,8 @@ describe("check and send", () => {
       [403, { status: 403, code: "not_owner", detail: "this workflow belongs to another publisher" }],
       [401, { status: 401, code: "unauthenticated", detail: "sign in first" }],
     ];
-    const { app } = await openDraft(({ method }) => method === "POST" ? answers.shift() : undefined);
-    type(await find(app, "[data-field=license]"), "MIT");
+    const { app, calls } = await openDraft(({ method }) => method === "POST" ? answers.shift() : undefined);
+    choose(await find(app, "[data-field=license]"), "MIT");
     const fields = () => [...app.querySelectorAll("[data-field]")].map((field) => field.getAttribute("data-field"));
     for (const [title, asked] of [
       ["You've reached the limit for now.", ["license"]], ["The submission is not valid", ["version", "license"]],
@@ -210,7 +239,7 @@ describe("check and send", () => {
       sendForm(app);
       await vi.waitFor(() => { expect(text(app.querySelector("[data-send-error] void-alert-title"))).toBe(title); });
       expect(fields()).toEqual(asked);
-      expect(app.querySelector<HTMLInputElement>("[data-field=license]")?.value).toBe("MIT");
+      expect(calls.at(-1)).toMatchObject({ method: "POST", body: { workflow: { license: "MIT" } } });
     }
   });
 
@@ -301,6 +330,7 @@ describe("after sending", () => {
     serve(() => undefined);
     const app = open("/my-submissions/workflows/wsub_1");
     expect(text(await find(app, ".empty-title"))).toBe("Workflow not found");
+    expect(text(app.querySelector("void-empty p"))).toBe("You can only open workflows you sent yourself.");
     session.user = create(UserProfileSchema, {});
     expect(app.querySelector(".progress")).toBeNull();
   });

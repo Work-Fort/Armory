@@ -88,7 +88,7 @@ export class SentWorkflowPage extends View<State> {
     const { sent, bundle, error, missing } = this.state;
     const gate = publisherGate("Your submissions are listed here after you sign in.");
     if (!gate && missing) {
-      return html`<void-page width="column">${empty("Workflow not found", "You can open only what you sent yourself.",
+      return html`<void-page width="column">${empty("Workflow not found", "You can only open workflows you sent yourself.",
         html`<void-button><a href=${LIST}>My workflows</a></void-button>`)}</void-page>`;
     }
     if (!gate && sent) return this.view === "" ? this.renderProgress(sent) : this.renderSent(sent, bundle);

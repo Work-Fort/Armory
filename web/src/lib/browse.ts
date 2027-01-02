@@ -128,6 +128,11 @@ export abstract class BrowseView extends View<State> {
     }, SEARCH_DELAY_MS);
   }
 
+  /** The category's name for people. Publishers of apps choose the names themselves. */
+  protected categoryLabel(category: string): string {
+    return category;
+  }
+
   protected renderSearch() {
     const { q, category } = this.filter;
     const label = `Search ${this.names.many}`;
@@ -154,7 +159,7 @@ export abstract class BrowseView extends View<State> {
             <option value="" ?selected=${category === ""}>All categories</option>
             ${this.state.categories.map(
               ({ name, count }) =>
-                html`<option value=${name} ?selected=${name === category}>${name} (${count})</option>`,
+                html`<option value=${name} ?selected=${name === category}>${this.categoryLabel(name)} (${count})</option>`,
             )}
           </select>
         </void-select>
@@ -177,7 +182,8 @@ export abstract class BrowseView extends View<State> {
             html`<void-button @click=${() => { this.show({ q: "", category: "" }); }}>Clear the search</void-button>`)
         : empty(`No ${many} yet`, `Published ${many} will be listed here.`, this.first);
     }
-    const tags = orderTags(list.items.map((item) => ({ category: item?.category ?? "", tags: item?.tags ?? [] })));
+    const tags = orderTags(list.items.map((item) => ({ category: item?.category ?? "", tags: item?.tags ?? [] })))
+      .map((all, i) => all.map((tag) => (tag === list.items[i]?.category ? this.categoryLabel(tag) : tag)));
     // Without a filter, the count is next to the categories already.
     const count = q.trim() || category
       ? html`<p class="result-count" role="status">${list.total === 1 ? `1 ${one}` : `${list.total.toLocaleString()} ${many}`}</p>`
