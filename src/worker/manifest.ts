@@ -52,7 +52,7 @@ export const MANIFEST_KEYS = {
  * zero-width and bidi characters, blank "letters", line and paragraph
  * separators and lone surrogates. Not U+FE0F, which many emoji contain.
  */
-const HIDDEN =
+export const HIDDEN =
   /(?!\uFE0F)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 const HOST = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]+)?`;
@@ -67,7 +67,7 @@ export const SEMVER =
 /** The placeholders Scope fills in. It refuses to install an app with any other. */
 const PLACEHOLDERS = /\$\{WORKFORT_OIDC_(?:ISSUER|AUDIENCE|JWKS_URL)\}/g;
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
 export interface TextRule {
   max: number;
@@ -78,13 +78,13 @@ export interface TextRule {
   check?: (value: string) => string | undefined;
 }
 
-const matches = (pattern: RegExp) => (value: string) =>
+export const matches = (pattern: RegExp) => (value: string) =>
   pattern.test(value) ? undefined : `must match ${pattern.source}`;
 
-const semver = (value: string) =>
+export const semver = (value: string) =>
   SEMVER.test(value) ? undefined : 'must be a semantic version, such as "0.1.0"';
 
-function httpsUrl(value: string): string | undefined {
+export function httpsUrl(value: string): string | undefined {
   // The URL parser repairs a lot, such as "https:host" and backslashes, so the
   // text itself is checked too.
   if (!/^https:\/\/[^\s\\/?#][^\s\\]*$/.test(value) || !URL.canParse(value)) {
@@ -112,7 +112,7 @@ function mountPath(value: string): string | undefined {
 }
 
 /** For messages: shows hidden characters as escapes and cuts long values. */
-const quote = (value: string) =>
+export const quote = (value: string) =>
   JSON.stringify(value.slice(0, 64)).replace(
     new RegExp(HIDDEN.source, "gu"),
     (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
@@ -121,7 +121,7 @@ const quote = (value: string) =>
 const isObj = (value: unknown): value is Obj =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-class Checker {
+export class Checker {
   readonly errors: ManifestError[] = [];
 
   fail(path: string, message: string): void {
@@ -182,7 +182,7 @@ class Checker {
   }
 }
 
-const join = (path: string, key: string) => (path ? `${path}.${key}` : key);
+export const join = (path: string, key: string) => (path ? `${path}.${key}` : key);
 
 /** What is wrong with a text value, if anything. */
 export function textProblem(value: unknown, rule: TextRule): string | undefined {
@@ -299,6 +299,29 @@ function checkContainer(c: Checker, app: Obj): void {
   checkEnv(c, container);
 }
 
+/** Checks what the entries of apps and of workflows both have. `reserved` are the names that are refused. */
+export function checkListing(c: Checker, app: Obj, reserved: ReadonlySet<string>): void {
+  const name = c.text(app, "name", "", { max: APP_NAME_MAX, check: matches(APP_NAME) });
+  if (app.id !== app.name) c.fail("id", "must be the same as name");
+  if (name !== undefined && reserved.has(name)) {
+    c.fail("name", `${quote(name)} is reserved`);
+  }
+  c.text(app, "label", "", { max: 64 });
+  c.text(app, "version", "", { max: 40, check: semver });
+  c.text(app, "tagline", "", { max: 140 });
+  c.text(app, "description", "", { max: 2000, multiline: true });
+  c.text(app, "category", "", { max: CATEGORY_MAX, check: matches(CATEGORY) });
+  checkTags(c, app);
+  const author = c.object(app.author, "author", MANIFEST_KEYS.author);
+  if (author) {
+    c.text(author, "name", "author", { max: 80 });
+    c.text(author, "url", "author", { max: 512, optional: true, check: httpsUrl });
+  }
+  c.text(app, "license", "", { max: 64 });
+  c.text(app, "repo_url", "", { max: 512, optional: true, check: httpsUrl });
+  c.text(app, "docs_url", "", { max: 512, optional: true, check: httpsUrl });
+}
+
 /**
  * Checks a publisher's app manifest and reports every problem in it. The app it
  * returns has no icon_url, no verification, no entry_digest and no release_artifacts.
@@ -318,25 +341,7 @@ export function validateManifest(
     if (Object.hasOwn(app, key)) c.fail(key, "is not accepted: this field is set automatically");
   }
 
-  const name = c.text(app, "name", "", { max: APP_NAME_MAX, check: matches(APP_NAME) });
-  if (app.id !== app.name) c.fail("id", "must be the same as name");
-  if (name !== undefined && !allowReserved && RESERVED_NAMES.has(name)) {
-    c.fail("name", `${quote(name)} is reserved`);
-  }
-  c.text(app, "label", "", { max: 64 });
-  c.text(app, "version", "", { max: 40, check: semver });
-  c.text(app, "tagline", "", { max: 140 });
-  c.text(app, "description", "", { max: 2000, multiline: true });
-  c.text(app, "category", "", { max: CATEGORY_MAX, check: matches(CATEGORY) });
-  checkTags(c, app);
-  const author = c.object(app.author, "author", MANIFEST_KEYS.author);
-  if (author) {
-    c.text(author, "name", "author", { max: 80 });
-    c.text(author, "url", "author", { max: 512, optional: true, check: httpsUrl });
-  }
-  c.text(app, "license", "", { max: 64 });
-  c.text(app, "repo_url", "", { max: 512, optional: true, check: httpsUrl });
-  c.text(app, "docs_url", "", { max: 512, optional: true, check: httpsUrl });
+  checkListing(c, app, allowReserved ? new Set() : RESERVED_NAMES);
   c.text(app, "min_voidable_ui", "", { max: 40, optional: true, check: semver });
   c.text(app, "min_scope_version", "", { max: 40, optional: true, check: semver });
   checkCommands(c, app);

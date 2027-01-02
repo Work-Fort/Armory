@@ -12,7 +12,7 @@ const PUBLISHED: ReadonlySet<string> = new Set(MANIFEST_KEYS.app);
  * RFC 8785 (JCS). JSON.stringify writes strings and numbers as it demands, and
  * sort() compares UTF-16 code units, as it does.
  */
-function jcs(value: JsonValue): string {
+export function jcs(value: JsonValue): string {
   if (Array.isArray(value)) return `[${value.map(jcs).join(",")}]`;
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   const members = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));

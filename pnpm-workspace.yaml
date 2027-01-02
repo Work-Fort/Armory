@@ -11,7 +11,7 @@ minimumReleaseAgeExclude:
   - "@voidable/cli@0.95.0"
   - "@voidable/theme@0.95.0"
   - "@voidable/ui@0.95.0"
-  - "@workfort/proto@0.203.0"
+  - "@workfort/proto@0.211.0"
 
 overrides:
   # Miniflare loads sharp only for the Images binding, which Armory does not

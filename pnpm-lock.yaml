@@ -200,8 +200,8 @@ importers:
         specifier: 0.95.0
         version: 0.95.0(lit@3.3.3)
       '@workfort/proto':
-        specifier: 0.203.0
-        version: 0.203.0
+        specifier: 0.211.0
+        version: 0.211.0
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -837,8 +837,8 @@ packages:
       vue:
         optional: true
 
-  '@workfort/proto@0.203.0':
-    resolution: {integrity: sha512-KrL3dyvFnmCpzpe57qKXlJIaX1lEyPikHvYrHb5yyrK26KIv1Eh4c/RzRIvSdJbvOHsOiOBWMxcbiy40Rs/cDQ==}
+  '@workfort/proto@0.211.0':
+    resolution: {integrity: sha512-8uzEmitCR/P6Sd4xE48od9THNm+XsEI1mgCaPeRXSJMLGWe3TdrpS2CN9deX9X0eJ4CWYNP124BlNPJCd8upWg==}
 
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
@@ -1826,7 +1826,7 @@ snapshots:
     dependencies:
       lit: 3.3.3
 
-  '@workfort/proto@0.203.0':
+  '@workfort/proto@0.211.0':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
 

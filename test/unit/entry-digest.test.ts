@@ -49,7 +49,8 @@ describe("entry_digest_matches_jcs_golden_fixtures", () => {
   });
 
   it("have samples of every public answer", () => {
-    expect(toJson(CatalogSchema, fromJson(CatalogSchema, samples.catalog), WRITE_OPTIONS)).toEqual(samples.catalog);
+    // The sample is from before there were workflows, which are beside the apps.
+    expect(toJson(CatalogSchema, fromJson(CatalogSchema, samples.catalog), WRITE_OPTIONS)).toEqual({ ...samples.catalog, workflows: [] });
     expect(toJson(ListAppsResponseSchema, fromJson(ListAppsResponseSchema, samples.list_apps_response), WRITE_OPTIONS))
       .toEqual(samples.list_apps_response);
     expect(toJson(GetAppResponseSchema, fromJson(GetAppResponseSchema, samples.get_app_response), WRITE_OPTIONS))

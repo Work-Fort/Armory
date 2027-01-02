@@ -30,8 +30,8 @@ export async function readBytes(request: Request, max: number): Promise<Uint8Arr
 }
 
 /** The request's JSON body, or the response that refuses it. */
-export async function readJson(request: Request): Promise<{ json: unknown } | Response> {
-  const bytes = await readBytes(request, JSON_MAX);
+export async function readJson(request: Request, max = JSON_MAX): Promise<{ json: unknown } | Response> {
+  const bytes = await readBytes(request, max);
   if (bytes instanceof Response) return bytes;
   try {
     return { json: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown };
