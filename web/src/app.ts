@@ -19,7 +19,7 @@ function page(path: string) {
   if (path === "/submit") return html`<armory-submit></armory-submit>`;
   if (path === "/my-submissions") return html`<armory-mine></armory-mine>`;
   if (path === "/admin" || path.startsWith("/admin/")) return adminPage(path);
-  return html`<void-page>${empty("Page not found", "There is nothing at this address.",
+  return html`<void-page width="column">${empty("Page not found", "There is nothing at this address.",
     html`<void-button><a href="/">Browse apps</a></void-button>`)}</void-page>`;
 }
 

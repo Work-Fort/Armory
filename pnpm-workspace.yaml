@@ -6,8 +6,11 @@ allowBuilds:
   esbuild: true
   workerd: true
 
-# pnpm holds back versions published less than a day ago. This one is our own.
+# pnpm holds back versions published less than a day ago. These are our own.
 minimumReleaseAgeExclude:
+  - "@voidable/cli@0.95.0"
+  - "@voidable/theme@0.95.0"
+  - "@voidable/ui@0.95.0"
   - "@workfort/proto@0.203.0"
 
 overrides:

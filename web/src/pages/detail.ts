@@ -55,11 +55,11 @@ export class DetailPage extends View<DetailState> {
     const { detail, error, missing } = this.state;
     const app = detail?.app;
     if (missing) {
-      return html`<void-page>${empty("App not found", "It may have been removed from the catalog.",
+      return html`<void-page width="column">${empty("App not found", "It may have been removed from the catalog.",
         html`<void-button><a href="/">Browse all apps</a></void-button>`)}</void-page>`;
     }
-    if (error !== undefined) return html`<void-page>${failure(error, () => void this.load())}</void-page>`;
-    if (!detail || !app) return html`<void-page>${loading("the app")}</void-page>`;
+    if (error !== undefined) return html`<void-page width="column">${failure(error, () => void this.load())}</void-page>`;
+    if (!detail || !app) return html`<void-page width="column">${loading("the app")}</void-page>`;
     return html`
       <void-page width="full">
         <void-page-head>
@@ -302,7 +302,7 @@ export class InstallPanel extends View<InstallState> {
                 <strong class="mono">.env</strong>
                 <void-actions>
                   ${secrets
-                    ? html`<void-button size="sm" variant="ghost" @click=${() => { this.toggle(""); }}>
+                    ? html`<void-button size="sm" @click=${() => { this.toggle(""); }}>
                         ${showSecrets ? "Hide secrets" : "Show secrets"}
                       </void-button>`
                     : nothing}

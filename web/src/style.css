@@ -52,6 +52,12 @@ void-shell > void-nav-bar {
   box-shadow: inset 0 calc(-1 * var(--void-item-border-width-selected)) 0 0 var(--void-item-border-selected);
 }
 
+/* In the header that link has no box, only a line. */
+void-nav-bar .overflow-menu void-button[aria-current] {
+  background: linear-gradient(var(--void-item-border-selected) 0 0) bottom / 100% var(--void-item-border-width-selected) no-repeat;
+  box-shadow: none;
+}
+
 .overflow-menu void-dropdown-menu-item[aria-current] {
   box-shadow: inset var(--void-item-border-width-selected) 0 0 var(--void-item-border-selected);
 }
@@ -218,11 +224,7 @@ armory-catalog void-page-head > p {
   color: var(--void-color-text-secondary);
 }
 
-/* One surface without a line under the header: what the app is on top, and the version and tags at the bottom. */
-.app-card {
-  --void-card-header-rule: none;
-}
-
+/* What the app is on top, and the version and tags at the bottom. */
 .app-card void-card-header {
   display: grid;
   grid-template: auto 1fr / auto minmax(0, 1fr);
@@ -701,8 +703,10 @@ armory-queue void-segmented-control {
     mask-image: none;
   }
 
+  /* Three links and the menu fit beside each other at 390px. */
   .admin-nav a {
-    padding-inline: var(--void-space-2);
+    padding-inline: var(--void-space-1h);
+    font-size: var(--void-text-xs);
   }
 
   .review-head {

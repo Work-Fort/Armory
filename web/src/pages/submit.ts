@@ -155,7 +155,7 @@ export class SubmitPage extends View<State> {
     const gate = publisherGate("Publishers sign in with GitHub, so that every app has an owner.");
     const { editing, loadError } = this.state;
     return html`
-      <void-page>
+      <void-page width="column">
         <void-page-head>
           <h1>${editing ? `Edit ${editing.app?.label ?? "submission"}` : "Submit an app"}</h1>
           <p>
@@ -231,7 +231,7 @@ export class SubmitPage extends View<State> {
             <legend>${typeof item.name === "string" && item.name ? item.name : `${title} ${String(index + 1)}`}</legend>
             ${row(index)}
             <void-actions justify="end">
-              <void-button size="sm" variant="ghost" @click=${() => { this.edit({ [list]: draft[list].filter((_, i) => i !== index) }); }}>Remove</void-button>
+              <void-button size="sm" @click=${() => { this.edit({ [list]: draft[list].filter((_, i) => i !== index) }); }}>Remove</void-button>
             </void-actions>
           </fieldset>`)}
       </void-section>`;
@@ -364,7 +364,7 @@ export class SubmitPage extends View<State> {
               ${stale ? html`<void-alert-actions><void-button @click=${() => void this.load()}>Load the latest revision</void-button></void-alert-actions>` : nothing}
             </void-alert>`}
           <void-actions justify="end">
-            <void-button variant="ghost"><a href="/my-submissions">Cancel</a></void-button>
+            <void-button><a href="/my-submissions">Cancel</a></void-button>
             <void-button variant="filled" type="submit" ?disabled=${saving}>
               ${saving ? "Saving…" : editing ? `Save revision ${String(editing.revision + 1)}` : "Submit for review"}
             </void-button>
@@ -453,7 +453,7 @@ export class SubmitPage extends View<State> {
                 <void-dropzone-trigger>
                   <void-button size="sm" ?disabled=${uploading}>${uploading ? "Uploading…" : icon ? "Replace icon" : "Upload icon"}</void-button>
                 </void-dropzone-trigger>
-                ${icon ? html`<void-button size="sm" variant="ghost" @click=${() => { this.set({ icon: undefined }); }}>Remove</void-button>` : nothing}
+                ${icon ? html`<void-button size="sm" @click=${() => { this.set({ icon: undefined }); }}>Remove</void-button>` : nothing}
               </void-actions>
               <span class="muted">PNG or WebP, at most 128 KiB. Without one, the catalog shows a generic icon.</span>
               ${problem === undefined ? nothing : html`<span class="field-error" role="alert">${problem}</span>`}
