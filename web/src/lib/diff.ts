@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Compares two manifests field by field. It walks whatever fields there are, so
 // a field that a later contract adds shows up without a change here.
-import type { JsonValue } from "@bufbuild/protobuf";
+import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import { CatalogAppSchema, toWireJson, type CatalogApp } from "@workfort/proto";
 
 export type Change = "added" | "removed" | "changed" | "same";
@@ -32,19 +32,31 @@ function rank(field: string): number {
   return index === -1 ? ORDER.length : index;
 }
 
-const isNamed = (value: JsonValue): value is { name: string } =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && typeof value.name === "string";
+/** What tells the items of a list apart: their key or their name, if every item has another one. */
+function identityOf(items: readonly JsonValue[]): "key" | "name" | undefined {
+  return (["key", "name"] as const).find((member) => {
+    const values = items.map((item) => (isObject(item) ? item[member] : undefined));
+    return values.every((value) => typeof value === "string") && new Set(values).size === items.length;
+  });
+}
+
+const isObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Collects the fields of a value. Items of a list go by their name, so that a
- * new one doesn't shift the rest. The list of names shows a changed order too.
+ * Collects the fields of a value. Items of a list go by their key or name, so that a
+ * new one doesn't shift the rest. The list of those shows a changed order too. Other
+ * objects in a list go by their place.
  */
 function flatten(value: JsonValue, path: string, fields: Map<string, string>): void {
   if (Array.isArray(value)) {
     const items: JsonValue[] = value;
-    if (items.length > 0 && items.every(isNamed)) {
-      fields.set(`${path} (names)`, items.map(({ name }) => name).join(", "));
-      for (const { name, ...item } of items) flatten(item, `${path}.${name}`, fields);
+    const identity = items.length > 0 ? identityOf(items) : undefined;
+    if (identity !== undefined) {
+      const named = (items as JsonObject[]).map(({ [identity]: id, ...item }) => ({ id: id as string, item }));
+      fields.set(`${path} (${identity}s)`, named.map(({ id }) => id).join(", "));
+      for (const { id, item } of named) flatten(item, `${path}.${id}`, fields);
+    } else if (items.length > 0 && items.every(isObject)) {
+      items.forEach((item, i) => { flatten(item, `${path}[${String(i)}]`, fields); });
     } else {
       fields.set(path, items.map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join(", "));
     }
@@ -66,8 +78,21 @@ function fieldsOf(app: CatalogApp | undefined): Map<string, string> {
 }
 
 /** Every field that either manifest sets, the same ones included. */
-export function diffApps(before: CatalogApp | undefined, after: CatalogApp | undefined): DiffRow[] {
-  const [old, current] = [fieldsOf(before), fieldsOf(after)];
+export const diffApps = (before: CatalogApp | undefined, after: CatalogApp | undefined): DiffRow[] =>
+  compare(fieldsOf(before), fieldsOf(after), CRITICAL).sort((a, b) => rank(a.field) - rank(b.field));
+
+/** The same for any JSON, in the order of its fields. `critical` has the start of the fields that matter most. */
+export function diffJson(before: JsonObject | undefined, after: JsonObject | undefined, critical: readonly string[]): DiffRow[] {
+  const [old, current] = [before, after].map((value) => {
+    const fields = new Map<string, string>();
+    if (value) flatten(value, "", fields);
+    return fields;
+  });
+  const rows = compare(old ?? new Map<string, string>(), current ?? new Map<string, string>(), critical);
+  return rows.sort((a, b) => Number(b.critical) - Number(a.critical));
+}
+
+function compare(old: Map<string, string>, current: Map<string, string>, critical: readonly string[]): DiffRow[] {
   return [...new Set([...current.keys(), ...old.keys()])]
     .map((field): DiffRow => {
       const [was, is] = [old.get(field), current.get(field)];
@@ -76,8 +101,7 @@ export function diffApps(before: CatalogApp | undefined, after: CatalogApp | und
         before: was,
         after: is,
         change: was === is ? "same" : was === undefined ? "added" : is === undefined ? "removed" : "changed",
-        critical: CRITICAL.some((group) => within(field, group)),
+        critical: critical.some((group) => within(field, group)),
       };
-    })
-    .sort((a, b) => rank(a.field) - rank(b.field));
+    });
 }

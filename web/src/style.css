@@ -12,7 +12,16 @@ armory-admins,
 armory-blocked,
 armory-regressions,
 armory-audit,
-armory-review {
+armory-review,
+armory-workflows,
+armory-workflow,
+armory-workflow-preview,
+armory-icon-upload,
+armory-submit-workflow,
+armory-mine-workflows,
+armory-workflow-queue,
+armory-published-workflows,
+armory-workflow-review {
   display: block;
 }
 
@@ -450,9 +459,384 @@ armory-catalog void-page-head > p {
   min-width: 0;
 }
 
+/* Workflows */
+
+/* There is no list of categories beside the workflows, so the choice is next to the search. */
+armory-workflows .catalog-search {
+  grid-template-columns: minmax(0, 1fr) 14rem;
+}
+
+armory-workflows .catalog-category {
+  display: block;
+}
+
+@media (min-width: 60rem) {
+  armory-workflows .catalog-main void-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.detail-side {
+  display: grid;
+  gap: var(--void-gap-group);
+}
+
+.install-text {
+  margin: 0;
+  color: var(--void-color-text-secondary);
+}
+
+.kinds {
+  margin-block-end: var(--void-gap-inside);
+}
+
+/* Small pictures with their names, at most four beside each other. */
+.preview-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--void-space-4);
+  margin-block-start: var(--void-space-5);
+}
+
+.preview-thumb {
+  display: grid;
+  gap: var(--void-space-3);
+  align-content: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--void-color-text-secondary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.preview-thumb:hover,
+.preview-thumb[aria-pressed="true"] {
+  color: var(--void-color-text);
+}
+
+.preview-thumb:focus-visible {
+  outline: none;
+}
+
+.preview-thumb:focus-visible .preview-picture {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: var(--void-focus-ring-offset);
+}
+
+.preview-name {
+  overflow-wrap: anywhere;
+}
+
+.preview-frame,
+.preview-picture {
+  display: block;
+  container-type: inline-size;
+  border: 1px solid var(--void-color-border-strong);
+  border-radius: var(--void-radius-lg);
+  background: var(--void-color-bg);
+  color: var(--void-color-text);
+}
+
+.preview-picture {
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.preview-thumb[aria-pressed="true"] .preview-picture {
+  border-color: var(--void-color-success);
+  box-shadow: 0 0 0 1px var(--void-color-success);
+}
+
+/* All sizes in the picture are in em, which follows its width. So the small ones look the same. */
+.pv {
+  font-size: 1.45cqw;
+  line-height: 1.45;
+  cursor: default;
+}
+
+/* The large one shows everything, and stays readable on a phone. */
+.preview-frame .pv {
+  font-size: max(1.45cqw, 0.5rem);
+}
+
+.preview-frame .pv-page {
+  min-height: 50cqw;
+}
+
+.pv-page {
+  display: grid;
+  align-content: start;
+  gap: 1.4em;
+  padding: 1.6em 1.9em;
+  overflow-wrap: anywhere;
+}
+
+.pv-bar,
+.pv-head,
+.pv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.pv-bar {
+  padding-block-end: 1.2em;
+  border-block-end: 1px solid var(--void-color-border);
+}
+
+.pv-title {
+  font-size: 1.5em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pv-muted {
+  color: var(--void-color-text-secondary);
+}
+
+.pv-text {
+  white-space: pre-wrap;
+}
+
+.pv-rows,
+.pv-item,
+.pv-form,
+.pv-block,
+.pv-entry,
+.pv-column,
+.pv-card,
+.pv-row > div,
+.pv-pair {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.pv-row {
+  padding-block: 1em;
+  border-block-end: 1px solid var(--void-color-border);
+}
+
+.pv-row > div,
+.pv-card,
+.pv-entry,
+.pv-block {
+  gap: 0.5em;
+}
+
+.pv-state {
+  flex: none;
+  padding: 0.15em 0.7em;
+  border: 1px solid var(--void-color-border-strong);
+  border-radius: 99em;
+}
+
+.pv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em 0.9em;
+}
+
+.pv-chip {
+  padding: 0.05em 0.6em;
+  border-radius: 99em;
+  background: var(--void-color-bg-active);
+}
+
+.pv-chip[data-kind="tag"] {
+  background: var(--void-color-success-subtle);
+  color: var(--void-color-success);
+}
+
+.pv-chip[data-kind="strong"] {
+  background: var(--void-color-warning-subtle);
+  color: var(--void-color-warning);
+}
+
+.pv-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11em, 1fr));
+  gap: 1em;
+}
+
+.pv-column {
+  gap: 0.8em;
+  padding: 0.9em;
+  border-radius: 0.6em;
+  background: var(--void-color-bg-aside);
+}
+
+.pv-card {
+  padding: 0.9em;
+  border: 1px solid var(--void-color-border);
+  border-radius: 0.6em;
+  background: var(--void-color-bg);
+}
+
+.pv-item,
+.pv-form {
+  gap: 1.3em;
+}
+
+.pv-form {
+  max-width: 44em;
+}
+
+.pv-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+  gap: 1em;
+}
+
+.pv-field {
+  min-height: 1.45em;
+  padding: 0.6em 0.9em;
+  border: 1px solid var(--void-color-border-strong);
+  border-radius: 0.5em;
+}
+
+.pv-check {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+}
+
+.pv-tick {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border: 1px solid var(--void-color-border-strong);
+  border-radius: 0.25em;
+}
+
+.pv-progress {
+  display: block;
+  height: 0.7em;
+  overflow: hidden;
+  border-radius: 99em;
+  background: var(--void-color-bg-active);
+}
+
+.pv-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--void-color-success);
+}
+
+/* The links to the lists of a workflow, in one box. */
+.rows {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-lg);
+  background: var(--void-color-bg-aside);
+  list-style: none;
+  overflow: hidden;
+}
+
+.rows li + li {
+  border-block-start: 1px solid var(--void-color-border);
+}
+
+.rows a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--void-space-5);
+  padding: var(--void-space-5) var(--void-space-6);
+  color: inherit;
+  text-decoration: none;
+}
+
+.rows a:hover {
+  background: var(--void-color-bg-active);
+}
+
+.rows a:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: calc(-1 * var(--void-focus-ring-width));
+  border-radius: var(--void-radius-lg);
+}
+
+.rows a > span {
+  display: grid;
+  gap: var(--void-space-1);
+  overflow-wrap: anywhere;
+}
+
+.rows strong,
+.ruled strong {
+  font-weight: 500;
+}
+
+.sign {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--void-color-text-secondary);
+}
+
+.sign[data-sign="warning"] {
+  color: var(--void-color-warning);
+}
+
+/* A list with a line between its items, without boxes. */
+.ruled {
+  max-width: calc(var(--void-measure) * 1.25);
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--void-color-border);
+  list-style: none;
+}
+
+.ruled > li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--void-space-4);
+  padding-block: var(--void-space-5);
+  border-block-end: 1px solid var(--void-color-border);
+}
+
+.ruled > li > div {
+  display: grid;
+  gap: var(--void-space-2);
+  overflow-wrap: anywhere;
+}
+
+.ruled p {
+  margin: 0;
+}
+
+.occurrence,
+.move {
+  display: grid;
+  gap: var(--void-space-1);
+}
+
+/* The author's own words, apart from those of this site. */
+.quoted {
+  padding-inline-start: var(--void-space-3);
+  border-inline-start: 2px solid var(--void-color-border-strong);
+  white-space: pre-wrap;
+}
+
+.step-number {
+  color: var(--void-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-preview {
+  max-width: 60rem;
+}
+
 /* Submissions */
 
-armory-submit form {
+armory-submit form,
+armory-submit-workflow form {
   display: grid;
   gap: var(--void-gap-section);
 }
@@ -613,7 +997,8 @@ armory-submit form {
   gap: var(--void-space-3);
 }
 
-armory-queue void-segmented-control {
+armory-queue void-segmented-control,
+armory-workflow-queue void-segmented-control {
   justify-self: start;
   align-self: start;
   width: fit-content;
@@ -694,6 +1079,19 @@ armory-queue void-segmented-control {
 }
 
 @media (max-width: 40rem) {
+  armory-workflows .catalog-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview-thumbs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rows a {
+    padding-inline: var(--void-space-4);
+    gap: var(--void-space-4);
+  }
+
   /* Signed in, the links in the menu leave room for the rest on one line. */
   void-nav-bar[data-one-line] void-nav-links {
     order: 0;

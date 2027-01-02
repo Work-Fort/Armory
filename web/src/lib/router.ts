@@ -11,7 +11,7 @@ export function navigate(path: string, { replace = false } = {}): void {
 }
 
 /** Paths the Worker answers. Links to them must leave the web app. */
-const SERVER_PATHS = /^\/(?:health$|catalog\.json$|(?:api|auth|icons|assets)\/)/;
+const SERVER_PATHS = /^\/(?:health$|catalog\.json$|(?:api|auth|icons|assets|workflows\/sha256)\/)/;
 
 /** Follows links within the web app without loading the page again. */
 export function startRouter(): void {

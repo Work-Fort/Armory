@@ -156,6 +156,22 @@ export const coverageLabels = (checks: readonly string[]) => checks.map(coverage
 export const signInButton = () => html`
   <void-button variant="filled"><a href="/auth/github" @click=${rememberReturn}>Sign in with GitHub</a></void-button>`;
 
+/** The problems of a form, by the path of their field. */
+export const problemList = (problems: Map<string, string>) => html`
+  <void-alert color="error" data-problems>
+    <void-alert-title>${problems.size === 1 ? "1 problem to fix" : `${String(problems.size)} problems to fix`}</void-alert-title>
+    <void-alert-description>
+      <ul>${[...problems].map(([path, message]) => html`<li><code>${path || "manifest"}</code> ${message}</li>`)}</ul>
+    </void-alert-description>
+  </void-alert>`;
+
+/** The two kinds of submissions, as links between their pages. */
+export const kindSwitch = (apps: string, workflows: string, current: "apps" | "workflows") => html`
+  <void-nav-links class="kinds" role="navigation" aria-label="Kind">
+    <a href=${apps} aria-current=${current === "apps" ? "page" : nothing}>Apps</a>
+    <a href=${workflows} aria-current=${current === "workflows" ? "page" : nothing}>Workflows</a>
+  </void-nav-links>`;
+
 /** What to show instead of a page that needs a publisher. Undefined if the user may publish. */
 export function publisherGate(purpose: string): TemplateResult | undefined {
   if (!session.known) return loading("your account");

@@ -6,20 +6,17 @@ import {
   ApproveSubmissionRequestSchema, GetAdminSubmissionResponseSchema, RejectSubmissionRequestSchema, SubmissionResponseSchema,
   toWireJson, type AdminSubmissionReview, type VerificationSummary,
 } from "@workfort/proto";
-import { ApiError, call } from "../lib/api";
+import { call } from "../lib/api";
+import { DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffApps, type DiffRow } from "../lib/diff";
 import "../lib/verification-dialog";
 import {
-  backLink, appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState, valueOf, View,
+  backLink, appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState,
 } from "../lib/view";
 
-interface State {
+interface State extends DecisionState {
   review?: AdminSubmissionReview;
   error?: string | undefined;
-  text: string;
-  busy: boolean;
-  /** Why the last decision was refused, or what was decided. */
-  notice?: { color: "warning" | "error" | "success"; title: string; text: string } | undefined;
   /** The verification whose report is open. */
   report?: string | undefined;
 }
@@ -33,7 +30,7 @@ const PROMINENT: Partial<Record<string, string>> = {
   candidate_regression: "Candidate WorkFort regression",
 };
 
-export class ReviewPage extends View<State> {
+export class ReviewPage extends DecisionView<State> {
   static override properties = { submission: { attribute: false } };
   /** The ID of the submission. */
   declare submission: string;
@@ -49,7 +46,7 @@ export class ReviewPage extends View<State> {
     return `/api/v1/admin/submissions/${encodeURIComponent(this.submission)}`;
   }
 
-  private readonly load = () =>
+  protected readonly load = () =>
     this.attempt(
       async () => {
         const { review } = await call(GetAdminSubmissionResponseSchema, this.path, { signal: this.signal });
@@ -59,66 +56,21 @@ export class ReviewPage extends View<State> {
       (error) => { this.set({ error }); },
     );
 
-  /** The buttons are at the end of the page, and the notice is at its start. */
-  private async showNotice(): Promise<void> {
-    await this.updateComplete;
-    this.querySelector("[data-notice]")?.scrollIntoView({ block: "center" });
+  protected get decided() {
+    const { submission } = this.state.review ?? {};
+    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin };
   }
 
-  /** Decides about the revision on the page, never about a newer one. */
-  private async decide(decision: "approve" | "reject"): Promise<void> {
-    const { review, text, busy } = this.state;
-    const revision = review?.submission?.revision;
-    if (revision === undefined || busy) return;
-    this.set({ busy: true, notice: undefined });
-    const message = text.trim();
+  protected async send(decision: Decision, revision: number, message: string): Promise<void> {
     const json =
       decision === "approve"
         ? toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, { revision, ...(message ? { note: message } : {}) }))
         : toWireJson(RejectSubmissionRequestSchema, create(RejectSubmissionRequestSchema, { revision, reason: message }));
-    await this.attempt(
-      async () => {
-        await call(SubmissionResponseSchema, `${this.path}/${decision}`, { method: "POST", json });
-        this.set({
-          busy: false,
-          notice: {
-            color: "success",
-            title: decision === "approve" ? `Revision ${String(revision)} is published` : `Revision ${String(revision)} is rejected`,
-            text: decision === "approve" ? "The catalog can take a minute to follow." : "The publisher sees your reason.",
-          },
-        });
-        await this.load();
-        await this.showNotice();
-      },
-      (detail, error) => {
-        const conflict = error instanceof ApiError && error.status === 409;
-        const stale = conflict && error.code === "stale_revision";
-        if (!conflict) {
-          this.set({ busy: false, notice: { color: "error", title: "Nothing was decided", text: detail } });
-          void this.showNotice();
-          return;
-        }
-        // The buttons stay off until the page shows what the server has now.
-        void this.load().then(() => {
-          const now = this.state.review?.submission?.revision;
-          this.set({
-            busy: false,
-            notice: {
-              color: "warning",
-              title: stale ? "The publisher changed this submission" : "Nothing was decided",
-              text: stale
-                ? `Revision ${String(revision)} was not ${decision === "approve" ? "approved" : "rejected"}. This page now shows revision ${String(now)}. Review it before you decide.`
-                : detail,
-            },
-          });
-          return this.showNotice();
-        });
-      },
-    );
+    await call(SubmissionResponseSchema, `${this.path}/${decision}`, { method: "POST", json });
   }
 
   protected override render() {
-    const { review, error, notice, report } = this.state;
+    const { review, error, report } = this.state;
     if (error !== undefined) return failure(error, () => void this.load());
     const submission = review?.submission;
     if (!review || !submission) return loading("the submission");
@@ -143,11 +95,7 @@ export class ReviewPage extends View<State> {
             </div>
             ${statusState(submission.status)}
           </div>
-          ${notice ? html`
-            <void-alert color=${notice.color} data-notice>
-              <void-alert-title>${notice.title}</void-alert-title>
-              <void-alert-description>${notice.text}</void-alert-description>
-            </void-alert>` : nothing}
+          ${this.renderNotice()}
           ${prominent.map(({ code, message }) => html`
             <void-alert color="warning" variant="filled" data-warning=${code}>
               <void-alert-title>${PROMINENT[code]}</void-alert-title>
@@ -174,12 +122,12 @@ export class ReviewPage extends View<State> {
           <void-table stack="48rem" aria-label="Manifest fields">
             <table class="diff">
               <thead><tr><th data-stack="title">Field</th>${publishedApp ? html`<th>Published</th>` : nothing}<th>Submitted</th></tr></thead>
-              <tbody>${rows.map((row) => diffRow(row, review))}</tbody>
+              <tbody>${rows.map((row) => diffRow(row, publishedApp !== undefined, [publishedApp?.iconUrl, app?.iconUrl]))}</tbody>
             </table>
           </void-table>
         </void-section>
 
-        ${submission.status === "pending" ? this.renderDecision(submission.revision) : nothing}
+        ${submission.status === "pending" ? this.renderDecision() : nothing}
       </void-stack>
       <armory-verification-dialog .verification=${report} @report-close=${() => { this.set({ report: undefined }); }}></armory-verification-dialog>`;
   }
@@ -236,51 +184,28 @@ export class ReviewPage extends View<State> {
           </div>` : nothing}
       </void-section>`;
   }
-
-  private renderDecision(revision: number) {
-    const { text, busy, review } = this.state;
-    const submission = review?.submission;
-    const block = new URLSearchParams({ id: String(submission?.submitterGithubId ?? ""), login: submission?.submitterGithubLogin ?? "" });
-    return html`
-      <void-section gap="stack">
-        <void-section-head><h2>Decide about revision ${revision}</h2></void-section-head>
-        <void-field label="Note to the publisher">
-          <void-textarea rows="3" maxlength="1000" data-decision-text .value=${text}
-            @void-input=${(event: Event) => { this.set({ text: valueOf(event) }); }}></void-textarea>
-          <void-field-helper>Required to reject. The publisher sees it</void-field-helper>
-        </void-field>
-        <void-actions>
-          <void-button variant="filled" color="success" data-approve ?disabled=${busy} @click=${() => void this.decide("approve")}>
-            Approve revision ${revision}
-          </void-button>
-          <void-button color="error" data-reject ?disabled=${busy || !text.trim()} @click=${() => void this.decide("reject")}>
-            Reject revision ${revision}
-          </void-button>
-          <void-button><a href=${`/admin/blocked?${block.toString()}`}>Block publisher…</a></void-button>
-        </void-actions>
-      </void-section>`;
-  }
 }
 
 /** The outcome and the version of Scope that it is from. */
 export const shellResult = (result: VerificationSummary | undefined) =>
   result ? html`<span class="pills">${outcomeBadge(result.outcome)}<span class="break">${result.shellVersion}</span></span>` : html`<span>–</span>`;
 
-function diffRow({ field, before, after, change, critical }: DiffRow, { publishedApp, submission }: AdminSubmissionReview) {
+/** `icons` has the published and the submitted icon. Without the first, nothing is published yet. */
+export function diffRow({ field, before, after, change, critical }: DiffRow, isPublished: boolean, icons: readonly [string?, string?] = []) {
   const value = (text: string | undefined, url: string | undefined) =>
     text === undefined
       ? html`<span class="muted">Not set</span>`
       : html`<span class="diff-value">${field === "icon" ? appIcon(url) : nothing}<span>${text === "" ? html`<span class="muted">Empty</span>` : text}</span></span>`;
   return html`
-    <tr data-field=${field} data-change=${publishedApp ? change : "same"}>
+    <tr data-field=${field} data-change=${isPublished ? change : "same"}>
       <td>
         <code>${field.split(/(?<=[._])/).map((part) => html`${part}<wbr />`)}</code>
-        ${publishedApp && change !== "same"
+        ${isPublished && change !== "same"
           ? html` <void-badge size="sm" color=${critical ? "warning" : "info"}>${change}</void-badge>`
           : nothing}
       </td>
-      ${publishedApp ? html`<td class="diff-before">${value(before, publishedApp.iconUrl)}</td>` : nothing}
-      <td class="diff-after">${value(after, submission?.app?.iconUrl)}</td>
+      ${isPublished ? html`<td class="diff-before">${value(before, icons[0])}</td>` : nothing}
+      <td class="diff-after">${value(after, icons[1])}</td>
     </tr>`;
 }
 

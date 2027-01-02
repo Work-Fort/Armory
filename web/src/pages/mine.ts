@@ -5,7 +5,7 @@ import { call, query } from "../lib/api";
 import { session } from "../lib/session";
 import "../lib/verification-dialog";
 import {
-  appIcon, coverageLabels, date, empty, failure, loading, outcomeBadge, pager, publisherGate, statusState, View,
+  appIcon, coverageLabels, date, empty, failure, kindSwitch, loading, outcomeBadge, pager, publisherGate, statusState, View,
 } from "../lib/view";
 
 interface State {
@@ -61,6 +61,7 @@ export class MinePage extends View<State> {
           <p>The apps you submitted, and what the reviewers said.</p>
           <void-actions><void-button variant="filled"><a href="/submit">Submit an app</a></void-button></void-actions>
         </void-page-head>
+        ${kindSwitch("/my-submissions", "/my-submissions/workflows", "apps")}
         ${publisherGate("Your submissions are listed here after you sign in.") ??
         (error !== undefined
           ? failure(error, () => void this.load(page))

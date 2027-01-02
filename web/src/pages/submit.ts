@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { JsonValue } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
-import { SubmissionResponseSchema, UploadIconResponseSchema, type Submission } from "@workfort/proto";
+import { SubmissionResponseSchema, type Submission } from "@workfort/proto";
 import { ApiError, call, errorText } from "../lib/api";
 import {
   COMMON_PLATFORMS, draftFromApp, draftProblems, emptyDraft, imageAdvice, importManifest, manifestOf,
   type Draft, type Imported, type Item, type ItemList,
 } from "../lib/draft";
+import "../lib/icon-upload";
+import type { Icon } from "../lib/icon-upload";
 import { navigate } from "../lib/router";
 import { session } from "../lib/session";
-import { appIcon, detailOf, failure, loading, publisherGate, valueOf, View } from "../lib/view";
-
-const ICON_MAX = 128 * 1024;
+import { detailOf, failure, kindSwitch, loading, problemList, publisherGate, valueOf, View } from "../lib/view";
 
 const NEW_ITEMS: Record<ItemList, Item> = {
   commands: { name: "", description: "" },
@@ -22,9 +22,7 @@ const NEW_ITEMS: Record<ItemList, Item> = {
 interface State {
   draft: Draft;
   note: string;
-  icon?: { sha256: string; url: string } | undefined;
-  iconError?: string | undefined;
-  uploading: boolean;
+  icon?: Icon | undefined;
   /** The pending submission being edited. */
   editing?: Submission | undefined;
   loadError?: string | undefined;
@@ -46,7 +44,7 @@ interface State {
  */
 export class SubmitPage extends View<State> {
   protected state: State = {
-    draft: emptyDraft(), note: "", uploading: false, loading: false, checked: false, saving: false,
+    draft: emptyDraft(), note: "", loading: false, checked: false, saving: false,
     refused: new Map(), stale: false, source: "",
   };
   private readonly params = new URLSearchParams(location.search);
@@ -100,22 +98,6 @@ export class SubmitPage extends View<State> {
     this.edit({ [list]: this.state.draft[list].map((item, i) => (i === index ? { ...item, ...change } : item)) });
   }
 
-  private readonly upload = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > ICON_MAX) {
-      this.set({ iconError: "The icon must be at most 128 KiB." });
-      return;
-    }
-    this.set({ uploading: true, iconError: undefined });
-    await this.attempt(
-      async () => {
-        const { sha256, url } = await call(UploadIconResponseSchema, "/api/v1/icons", { method: "POST", body: file });
-        this.set({ icon: { sha256, url }, uploading: false });
-      },
-      (iconError) => { this.set({ uploading: false, iconError }); },
-    );
-  };
-
   private readonly save = async (event: Event) => {
     event.preventDefault();
     const { draft, note, icon, editing, saving } = this.state;
@@ -164,6 +146,7 @@ export class SubmitPage extends View<State> {
               : "An admin reviews every submission before it appears in the catalog."}
           </p>
         </void-page-head>
+        ${editing ? nothing : kindSwitch("/submit", "/submit/workflow", "apps")}
         ${gate ?? (loadError !== undefined
           ? failure(loadError, () => void this.load())
           : this.state.loading ? loading("the submission") : this.renderForm())}
@@ -240,7 +223,8 @@ export class SubmitPage extends View<State> {
     return html`
       <form @submit=${this.save} novalidate>
         ${this.renderImport()}
-        ${this.renderIcon()}
+        <armory-icon-upload .icon=${this.state.icon} .problem=${refused.get("icon_sha256")}
+          @icon-change=${(event: Event) => { this.set({ icon: detailOf<Icon | undefined>(event) }); }}></armory-icon-upload>
 
         <void-section gap="stack">
           <void-section-head><h2>About the app</h2></void-section-head>
@@ -433,43 +417,6 @@ export class SubmitPage extends View<State> {
         </void-stack>
       </details>`;
   }
-
-  private renderIcon() {
-    const { icon, iconError, uploading, refused } = this.state;
-    const problem = iconError ?? refused.get("icon_sha256");
-    return html`
-      <void-section gap="stack">
-        <void-section-head><h2>Icon</h2></void-section-head>
-        <void-dropzone accept="image/png,image/webp" max-size=${ICON_MAX}
-          @void-files=${(event: Event) => void this.upload(detailOf<{ files: File[] }>(event).files[0])}
-          @void-reject=${(event: Event) => {
-            const [first] = detailOf<{ rejected: { reason: string }[] }>(event).rejected;
-            this.set({ iconError: first?.reason === "size" ? "The icon must be at most 128 KiB." : "The icon must be one PNG or WebP image." });
-          }}>
-          <div class="icon-upload">
-            ${appIcon(icon?.url, "lg")}
-            <void-stack gap="tight">
-              <void-actions>
-                <void-dropzone-trigger>
-                  <void-button size="sm" ?disabled=${uploading}>${uploading ? "Uploading…" : icon ? "Replace icon" : "Upload icon"}</void-button>
-                </void-dropzone-trigger>
-                ${icon ? html`<void-button size="sm" @click=${() => { this.set({ icon: undefined }); }}>Remove</void-button>` : nothing}
-              </void-actions>
-              <span class="muted">PNG or WebP, at most 128 KiB. Without one, the catalog shows a generic icon.</span>
-              ${problem === undefined ? nothing : html`<span class="field-error" role="alert">${problem}</span>`}
-            </void-stack>
-          </div>
-        </void-dropzone>
-      </void-section>`;
-  }
 }
-
-const problemList = (problems: Map<string, string>) => html`
-  <void-alert color="error" data-problems>
-    <void-alert-title>${problems.size === 1 ? "1 problem to fix" : `${String(problems.size)} problems to fix`}</void-alert-title>
-    <void-alert-description>
-      <ul>${[...problems].map(([path, message]) => html`<li><code>${path || "manifest"}</code> ${message}</li>`)}</ul>
-    </void-alert-description>
-  </void-alert>`;
 
 customElements.define("armory-submit", SubmitPage);
