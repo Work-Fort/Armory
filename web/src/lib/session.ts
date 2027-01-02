@@ -4,8 +4,6 @@
 import { MeResponseSchema, type UserProfile } from "@workfort/proto";
 import { call, run } from "./api";
 
-const RETURN_KEY = "armory:return";
-
 class Session extends EventTarget {
   user: UserProfile | undefined;
   /** False until the first answer, so that pages don't flash the sign-in notice. */
@@ -29,15 +27,3 @@ class Session extends EventTarget {
 }
 
 export const session = new Session();
-
-/** Sign-in always ends at "/", so the page to go back to is kept in this tab. */
-export function rememberReturn(): void {
-  sessionStorage.setItem(RETURN_KEY, location.pathname + location.search);
-}
-
-export function takeReturn(): string | undefined {
-  const path = sessionStorage.getItem(RETURN_KEY);
-  sessionStorage.removeItem(RETURN_KEY);
-  // One leading slash only: "//host" would be another site.
-  return path !== null && /^\/(?![/\\])/.test(path) ? path : undefined;
-}

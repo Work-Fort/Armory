@@ -3,8 +3,8 @@
 import { html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { overflowMenu } from "./lib/overflow";
-import { navigate, router, startRouter } from "./lib/router";
-import { session, takeReturn } from "./lib/session";
+import { router, startRouter } from "./lib/router";
+import { session } from "./lib/session";
 import { empty, signInButton, View } from "./lib/view";
 import { adminPage } from "./pages/admin";
 import "./pages/catalog";
@@ -37,10 +37,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     router.addEventListener("change", this.changed);
     session.addEventListener("change", this.changed);
     this.narrow.addEventListener("change", this.changed);
-    void session.refresh().then(() => {
-      const path = session.user && location.pathname === "/" ? takeReturn() : undefined;
-      if (path !== undefined) navigate(path, { replace: true });
-    });
+    void session.refresh();
   }
 
   override disconnectedCallback(): void {
