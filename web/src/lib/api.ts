@@ -76,6 +76,11 @@ export async function run(path: string, options: RequestOptions): Promise<void> 
   await send(path, options);
 }
 
+/** Sends a request that makes something, and returns the Location of that. */
+export async function locationOf(path: string, options: RequestOptions): Promise<string> {
+  return (await send(path, options)).headers.get("Location") ?? "";
+}
+
 /** A query string from the values that are set. */
 export function query(values: Record<string, string | number | undefined>): string {
   const params = new URLSearchParams();
@@ -86,8 +91,8 @@ export function query(values: Record<string, string | number | undefined>): stri
   return text && `?${text}`;
 }
 
-/** The limits of a publisher. */
-const LIMITS = ["too_many_pending", "daily_limit", "too_many_revisions"];
+/** The limits of a publisher, and those on how often anybody may ask. */
+const LIMITS = ["too_many_pending", "daily_limit", "too_many_revisions", "rate_limited"];
 
 /** An error as a sentence for the page. */
 export function errorText(error: unknown): string {

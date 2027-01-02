@@ -74,11 +74,11 @@ describe("GET /auth/login", () => {
     }
   });
 
-  it("allows only GET", async () => {
-    for (const path of ["/auth/login", "/auth/callback"]) {
-      const response = await send(path, { method: "POST" });
+  it("allows only the methods that it has", async () => {
+    for (const [path, method, allow] of [["/auth/login", "PUT", "GET, POST"], ["/auth/callback", "POST", "GET"]] as const) {
+      const response = await send(path, { method });
       expect(response.status).toBe(405);
-      expect(response.headers.get("Allow")).toBe("GET");
+      expect(response.headers.get("Allow")).toBe(allow);
     }
   });
 });

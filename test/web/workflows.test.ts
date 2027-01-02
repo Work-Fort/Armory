@@ -8,7 +8,7 @@ import { diffJson } from "../../web/src/lib/diff";
 import { session } from "../../web/src/lib/session";
 import { abilitiesOf, abilitySummary, instructionsOf, needsOf, plainText, sentenceOf, stepsOf } from "../../web/src/lib/workflow";
 import { bundleVectors, bundleWith, exampleWorkflow, fullBundle } from "../fixtures/workflow-vectors";
-import { find, serve, show, type } from "./setup";
+import { choose, find, serve, show, type } from "./setup";
 
 const HOST = "https://armory.test";
 const fullMessage = fromJson(WorkflowBundleSchema, fullBundle.bundle);
@@ -312,10 +312,10 @@ describe("the page of a workflow", () => {
       page.remove();
       return icon;
     };
-    const categories = ["finance", "operations", "people", "design", "development", "support", "planning"];
+    const categories = ["approvals", "development", "operations", "planning", "support", "other"];
     const drawn = await Promise.all(categories.map(async (category) => (await iconFor({ category })).innerHTML));
     expect(new Set(drawn).size).toBe(categories.length);
-    expect((await iconFor({ category: "constructor" })).hasAttribute("data-generic")).toBe(true);
+    for (const category of ["finance", "constructor"]) expect((await iconFor({ category })).hasAttribute("data-generic"), category).toBe(true);
     expect((await iconFor({ icon_url: `${HOST}/icons/${"ab".repeat(32)}.png` })).getAttribute("src")).toBe(`/icons/${"ab".repeat(32)}.png`);
   });
 
@@ -329,14 +329,15 @@ describe("the page of a workflow", () => {
 it("lists the workflows like the apps, without their pictures", async () => {
   history.replaceState(null, "", "/workflows");
   const calls = serve(({ path }) => [200, path === "/api/v1/me" ? { authenticated: false } : path.includes("categories")
-    ? { categories: [{ name: "finance", count: 1 }] }
-    : { items: [listed()], total: 1, page: 1, limit: 24 }]);
+    ? { categories: [{ name: "finance", count: 1 }, { name: "operations", count: 2 }] }
+    : { items: [listed({ category: "operations", tags: ["budget"] })], total: 1, page: 1, limit: 24 }]);
   const app = show("armory-app");
   await find(app, ".app-card");
   expect(text(app.querySelector("void-page-head"))).toBe("Workflows Ready-made workflows from WorkFort and other people Share a workflow");
   expect(texts(app, "void-nav-bar a[aria-current=page]")).toEqual(["Workflows"]);
   expect(app.querySelector(".catalog-search void-input")?.getAttribute("placeholder")).toBe("Search workflows");
-  expect(text(app.querySelector("option"))).toBe("All categories");
+  await vi.waitFor(() => { expect(texts(app, "option")).toEqual(["All categories", "finance (1)", "Operations (2)"]); });
+  expect(texts(app, ".app-card .pills void-badge")).toEqual(["Operations", "budget"]);
   expect(app.querySelector(".app-card a")?.getAttribute("href")).toBe("/workflows/purchases");
   expect(text(app.querySelector(".app-card-meta"))).toBe("v0.1.0 by Example Org");
   expect(app.querySelector(".app-card img, .pv")).toBeNull();
@@ -359,19 +360,20 @@ it("submits the exact text of the file, and nothing while there are problems", a
   expect(text(await find(page, "[data-problems]"))).toContain("bundle is required");
   expect(calls).toEqual([]);
 
-  const choose = (content: BlobPart) => page.querySelector("void-dropzone")?.dispatchEvent(
+  const upload = (content: BlobPart) => page.querySelector("void-dropzone")?.dispatchEvent(
     new CustomEvent("void-files", { detail: { files: [new File([content], "release.json")] } }),
   );
-  choose(` ${fullBundle.canonical}`);
+  upload(` ${fullBundle.canonical}`);
   await vi.waitFor(() => { expect(text(page.querySelector("[data-problems]"))).toContain("bundle"); });
-  choose(fullBundle.canonical);
+  upload(fullBundle.canonical);
   await find(page, "armory-workflow-preview .pv");
   expect(page.querySelector<HTMLInputElement>("[data-field=label]")?.value).toBe("Release approval");
   for (const [field, value] of Object.entries({
-    name: "release", tagline: "x", description: "y", category: "development", license: "MIT", "author.name": "Me", tags: "a, b",
+    name: "release", tagline: "x", description: "y", license: "MIT", "author.name": "Me", tags: "a, b",
   })) type(await find(page, `[data-field="${field}"]`), value);
+  choose(await find(page, "[data-field=category]"), "development");
   form.dispatchEvent(new Event("submit", { cancelable: true }));
-  await vi.waitFor(() => { expect(location.pathname).toBe("/my-submissions/workflows"); });
+  await vi.waitFor(() => { expect(location.pathname).toBe("/my-submissions/workflows/wsub_1"); });
   expect(calls.at(-1)).toEqual({
     method: "POST",
     path: "/api/v1/workflow-submissions",
@@ -389,13 +391,13 @@ it("edits the revision it opened, and keeps the pictures", async () => {
   history.replaceState(null, "", "/submit/workflow?edit=wsub_1");
   const picture = { digest: `sha256:${"ab".repeat(32)}`, alt: "The board" };
   const calls = serve(() => [200, {
-    submission: submission(2, entry({ preview_assets: [{ ...picture, media_type: "image/png", url: "https://x/y" }] })), bundle: fullBundle.canonical,
+    submission: submission(2, entry({ category: "planning", preview_assets: [{ ...picture, media_type: "image/png", url: "https://x/y" }] })), bundle: fullBundle.canonical,
   }]);
   const page = show("armory-submit-workflow");
   (await find(page, "form")).dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.waitFor(() => { expect(calls.at(-1)?.method).toBe("PUT"); });
   expect(calls.at(-1)?.body).toEqual({
-    workflow: { ...exampleWorkflow("purchases"), preview_assets: [picture] }, bundle: fullBundle.canonical, expected_revision: 2,
+    workflow: { ...exampleWorkflow("purchases"), category: "planning", preview_assets: [picture] }, bundle: fullBundle.canonical, expected_revision: 2,
   });
 });
 
@@ -426,4 +428,18 @@ it("compares lists by key, by name only if it is unique, and else by place", () 
   const changed = (before: JsonObject, after: JsonObject) => diffJson(before, after, []).filter(({ change }) => change !== "same").map(({ field }) => field);
   expect(changed({ s: [{ key: "a", name: "X" }, { key: "b", name: "X" }] }, { s: [{ key: "a", name: "X" }, { key: "b", name: "Y" }] })).toEqual(["s.b.name"]);
   expect(changed({ s: [{ name: "X", v: 1 }, { name: "X", v: 2 }] }, { s: [{ name: "X", v: 1 }, { name: "X", v: 3 }] })).toEqual(["s[1].v"]);
+});
+
+it("has a category from before the list chosen again", async () => {
+  history.replaceState(null, "", "/submit/workflow?edit=wsub_1");
+  const calls = serve(() => [200, { submission: submission(2, entry()), bundle: fullBundle.canonical }]);
+  const page = show("armory-submit-workflow");
+  const form = await find(page, "form");
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(text(await find(page, "[data-problems]"))).toContain("category is required");
+  expect(calls.some(({ method }) => method === "PUT")).toBe(false);
+  choose(await find(page, "[data-field=category]"), "other");
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => { expect(calls.at(-1)?.method).toBe("PUT"); });
+  expect(calls.at(-1)?.body).toMatchObject({ workflow: { category: "other" } });
 });

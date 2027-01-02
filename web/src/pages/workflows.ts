@@ -3,6 +3,7 @@ import { html } from "lit";
 import { ListCatalogWorkflowsResponseSchema } from "@workfort/proto";
 import { call } from "../lib/api";
 import { BrowseView, type Entry } from "../lib/browse";
+import { workflowCategory } from "../lib/workflow-choices";
 import { workflowIcon } from "../lib/workflow-icon";
 
 /** The browse page of the workflows. */
@@ -15,6 +16,10 @@ export class WorkflowsPage extends BrowseView {
 
   protected override icon(entry: Entry) {
     return workflowIcon(entry);
+  }
+
+  protected override categoryLabel(category: string) {
+    return workflowCategory(category);
   }
 
   protected async fetchPage(search: string, signal: AbortSignal) {

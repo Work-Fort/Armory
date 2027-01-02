@@ -4,6 +4,7 @@ import "@voidable/theme/fonts.css";
 import "@voidable/theme/themes/aurora.css";
 import "./style.css";
 import "@voidable/ui/components/alert";
+import "@voidable/ui/components/avatar";
 import "@voidable/ui/components/badge";
 import "@voidable/ui/components/button";
 import "@voidable/ui/components/card";

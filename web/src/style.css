@@ -18,6 +18,8 @@ armory-workflow,
 armory-workflow-preview,
 armory-icon-upload,
 armory-submit-workflow,
+armory-share-workflow,
+armory-sent-workflow,
 armory-mine-workflows,
 armory-workflow-queue,
 armory-published-workflows,
@@ -165,7 +167,7 @@ code {
   color: #fff;
 }
 
-.app-icon[data-category="finance"] {
+.app-icon[data-category="approvals"] {
   background: #be185d;
 }
 
@@ -173,11 +175,7 @@ code {
   background: #b45309;
 }
 
-.app-icon[data-category="people"] {
-  background: #0f766e;
-}
-
-.app-icon[data-category="design"] {
+.app-icon[data-category="planning"] {
   background: #6d28d9;
 }
 
@@ -189,7 +187,7 @@ code {
   background: #475569;
 }
 
-.app-icon[data-category="planning"] {
+.app-icon[data-category="other"] {
   background: #a16207;
 }
 
@@ -935,6 +933,92 @@ armory-submit-workflow form {
   gap: var(--void-gap-section);
 }
 
+.share {
+  display: grid;
+  gap: var(--void-gap-section);
+}
+
+.sent {
+  display: grid;
+  gap: var(--void-gap-group);
+}
+
+/* Boxes like the one of .rows. */
+.account,
+.progress {
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-container-surface);
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-4) var(--void-space-5);
+  padding: var(--void-space-5) var(--void-space-6);
+}
+
+.account > div {
+  flex: 1;
+  display: grid;
+  gap: var(--void-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account strong,
+.progress strong {
+  font-weight: 500;
+}
+
+.asked {
+  display: grid;
+  gap: var(--void-gap-inside);
+}
+
+.progress {
+  display: grid;
+  gap: var(--void-space-6);
+  margin: 0;
+  padding: var(--void-space-6);
+  list-style: none;
+}
+
+.progress li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--void-space-5);
+}
+
+.progress li > div {
+  display: grid;
+  gap: var(--void-space-1);
+}
+
+.progress svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--void-color-border-strong);
+}
+
+.progress [data-mark="done"] svg {
+  color: var(--void-color-success);
+}
+
+.progress [data-mark="running"] svg {
+  color: var(--void-color-info);
+}
+
+.progress [data-mark="problem"] svg {
+  color: var(--void-color-error);
+}
+
+[data-problem] p {
+  margin: 0;
+}
+
 .pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
@@ -1187,6 +1271,20 @@ armory-workflow-queue void-segmented-control {
   armory-workflows void-page-head void-button,
   armory-catalog void-page-head void-button {
     width: 100%;
+  }
+
+  /* One below the other, with the main one first. */
+  void-actions.stacked {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .account {
+    padding: var(--void-space-4);
+  }
+
+  .account void-button {
+    flex-basis: 100%;
   }
 
   .preview-thumbs {

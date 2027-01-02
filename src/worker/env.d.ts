@@ -13,6 +13,8 @@ declare namespace Cloudflare {
     SEARCH_RATE_LIMITER?: RateLimit;
     /** Flood guard on sign-in. Only bound in production. */
     SIGN_IN_RATE_LIMITER?: RateLimit;
+    /** Flood guard on handoffs of workflows. Only bound in production. */
+    HANDOFF_RATE_LIMITER?: RateLimit;
     /** The OpenID Connect issuer whose accounts sign in, exactly as in its "iss" claim. Accounts of any other don't count. */
     OIDC_ISSUER?: string;
     /** Armory's client at the issuer. Without all three, sign-in answers 503. */

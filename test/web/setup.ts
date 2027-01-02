@@ -51,3 +51,11 @@ export const find = (root: Element, selector: string): Promise<HTMLElement> =>
 export function type(element: Element, value: string): void {
   element.dispatchEvent(new CustomEvent("void-input", { detail: { value }, bubbles: true }));
 }
+
+/** Chooses an option of a void-select that it has. */
+export function choose(element: Element, value: string): void {
+  const select = element.querySelector("select");
+  if (!select || ![...select.options].some((option) => option.value === value)) throw new Error(`there is no option ${value}`);
+  select.value = value;
+  element.dispatchEvent(new CustomEvent("void-change", { detail: { value }, bubbles: true }));
+}

@@ -22,7 +22,7 @@ For hot reload of the web app, run `mise exec -- vite web` next to `mise run dev
 
 ## Web app
 
-`web/src/` is a single-page app of Lit elements that render into the page itself, with `@voidable/ui` and `@voidable/theme`. `app.ts` picks the page for the path: `/`, `/apps/{id}`, `/workflows`, `/workflows/{id}`, `/submit`, `/submit/workflow`, `/my-submissions`, `/my-submissions/workflows` and `/admin/...`.
+`web/src/` is a single-page app of Lit elements that render into the page itself, with `@voidable/ui` and `@voidable/theme`. `app.ts` picks the page for the path: `/`, `/apps/{id}`, `/workflows`, `/workflows/{id}`, `/submit`, `/submit/workflow`, `/submit-workflow`, `/my-submissions`, `/my-submissions/workflows`, `/my-submissions/workflows/{id}` and `/admin/...`.
 
 - **Publishers' text** is only ever a Lit text binding. Never use `unsafeHTML`, `innerHTML` or a Markdown renderer for it, and show links through `outsideLink` and icons through `appIcon`.
 - **Validation** in the browser is the server's own `validateManifest` and, for workflows, `workflow-bundle.ts`, so there are no second rules to keep in step.
@@ -64,6 +64,19 @@ A bundle is a `WorkflowBundle` from Proto as JSON. `src/worker/workflow-bundle.t
 - **`bundle_digest`** is the SHA-256 of those bytes, and `entry_digest` names the entry of the catalog as it does for apps.
 - **What people read before installing** (steps, actions, instructions to agents) is taken from the bundle itself, so a publisher can't describe it differently.
 
+### Handing over a workflow
+
+The Workflows app shares a workflow through the website (`src/worker/workflow-handoffs.ts`), because only the publisher's own browser has a session here:
+
+1. The app sends the bundle and optional listing details to `POST /api/v1/workflow-handoffs`, a `CreateWorkflowHandoffRequest`. This works from any origin and refuses cookies and an `Authorization` header. Everything is checked before it is stored, and anything wrong is a 422.
+2. The answer has `handoff_token` and `expires_at`, and never a `handoff_url`. The app opens `<the address of the Armory it trusts>/submit-workflow#handoff=<handoff_token>` itself.
+3. The page takes the token out of the address at once. It trades it at `POST /api/v1/workflow-handoffs/claim`, or gives it to `POST /auth/login` if nobody is signed in. Either one uses the token up. The result is a draft of that account, at `/submit-workflow?draft=<id>`.
+4. Nothing is submitted until the publisher chooses Send. That deletes the draft.
+
+- **Limits:** a handoff ends after 15 minutes. One client (an IPv4 address or an IPv6 /64) can have 20 waiting, and all together 2000. A draft ends after 24 hours, and an account has at most 10.
+- **Nothing in the browser:** the token is only in the memory of the page, and everything else in D1. D1 has only the token's SHA-256.
+- **Without a handoff**, `/submit-workflow` takes the file, as `/submit/workflow` does. After a link that no longer works, the page says to start again from Workflows, and takes the file only if asked.
+
 ## Sign-in and publisher API
 
 For the web app on the same origin only: no CORS and `Cache-Control: no-store`. The bodies are `workfort.armory.v1` types too, and errors are the same `Problem`.
@@ -71,6 +84,7 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | Path | Does |
 |---|---|
 | `GET /auth/login`, `GET /auth/callback` | Signs in with the configured OpenID Connect issuer, and then opens the path in `?return_to=`, if it is one of this site. No token of the issuer is ever stored |
+| `POST /auth/login` | Starts a sign-in that takes along a handoff (in the body) or the caller's draft (`?draft=`), for another account. The address of the issuer is in `Location` |
 | `POST /auth/logout` | Ends the session |
 | `GET /api/v1/me` | Who is signed in, also when nobody is |
 | `POST /api/v1/submissions` | Submits a new app or an update, as revision 1. At most 5 pending, and 10 in 24 hours |
@@ -78,7 +92,9 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | `GET /api/v1/submissions/{id}` | One of them |
 | `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision. At most 20 per submission |
 | `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
-| `/api/v1/workflow-submissions`, with the same paths and limits | The same for workflows, with the bundle in the body |
+| `/api/v1/workflow-submissions`, with the same paths and limits | The same for workflows, with the bundle in the body. A rejected one can be withdrawn too, and only its publisher can read it here |
+| `POST /api/v1/workflow-handoffs/claim` | Turns a handoff into a draft of the caller, whose path is in `Location` |
+| `GET /api/v1/workflow-drafts/{id}` | One of the caller's drafts |
 | `GET`, `POST /api/v1/watchlist`, `DELETE /api/v1/watchlist?entry_kind=&entry_id=` | The apps and workflows that the caller wants mail about. Only they can read it |
 | `POST /api/v1/icons` | Stores a PNG or WebP of at most 128 KiB, sent as the raw body. At most 20 in 24 hours |
 
@@ -87,7 +103,7 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 - **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
 - **Who may do what** comes from `requireVerified`, `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
 - **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
-- **Icons** that no app, workflow or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`. It also deletes workflow bundles that nothing uses any more.
+- **Icons** that no app, workflow or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`. It also deletes workflow bundles that nothing uses any more, and handoffs and drafts that have ended.
 
 ## Admin API
 

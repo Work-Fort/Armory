@@ -85,7 +85,8 @@ describe("submitting a workflow", () => {
     expect(await count("workflow_bundles")).toBe(1);
     const own = await messageOf(WorkflowSubmissionResponseSchema, send(`${PATH}/${id}`, { token: publisher }));
     expect(own.bundle).toBe(other);
-    expect((await send(`${PATH}/${id}`, { token: admin })).status).toBe(200);
+    expect((await send(`${PATH}/${id}`, { token: admin })).status).toBe(404);
+    expect((await send(`${QUEUE}/${id}`, { token: admin })).status).toBe(200);
     expect((await send(`${PATH}/${id}`, { token: await signIn(3) })).status).toBe(404);
   });
 
