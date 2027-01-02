@@ -7,12 +7,13 @@ import {
   SubmissionResponseSchema,
   toWireJsonString,
 } from "@workfort/proto";
+import { accountColumn, githubOf, identityOf, readAccount } from "./accounts";
 import { readJson } from "./body";
 import { validateManifest } from "./manifest";
 import { supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
 import { readScan, scanColumn, type ScanRow } from "./security-records";
-import { requirePublisher, type User } from "./session";
+import { requirePublisher, requireVerified, type User } from "./session";
 import {
   ALLOWED, APPS, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
   tooManyRevisions, type Checks,
@@ -31,8 +32,9 @@ export interface SubmissionRow extends AppRow, ScanRow {
   review_note: string | null;
   created_at: string;
   updated_at: string;
-  submitter_github_id: number;
-  submitter_github_login: string;
+  submitter_account: number;
+  /** For `readAccount`. */
+  submitter: string | null;
   /** Who may read the results besides the admins. */
   results_owner: number;
   /** The latest results of the revision, for `readSummaries`. */
@@ -42,7 +44,7 @@ export interface SubmissionRow extends AppRow, ScanRow {
 /** Selects submissions, as `s`, with their latest revision, as `r`. */
 export const selectSubmissions = (env: Cloudflare.Env, columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
-    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note,
+    s.submitter_account, ${accountColumn("s.submitter_account")} AS submitter, r.manifest_json, r.icon_sha256, r.icon_ext, r.note,
     ${RESULTS_OWNER} AS results_owner, ${summariesOf("r.id")} AS summaries,
     ${scanColumn("r.id", env)} AS security_scan${columns}
   FROM submissions AS s
@@ -51,7 +53,7 @@ export const selectSubmissions = (env: Cloudflare.Env, columns = "", joins = "")
 
 
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
-  env.DB.prepare(`${selectSubmissions(env)} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
+  env.DB.prepare(`${selectSubmissions(env)} WHERE s.id = ? AND s.submitter_account = ?`).bind(id, user.id);
 
 /** A submission as `reader` may see it: its verifications and its scan are left out for others than their owner and admins. */
 export const submission = (row: SubmissionRow, origin: string, reader: User) => ({
@@ -63,8 +65,9 @@ export const submission = (row: SubmissionRow, origin: string, reader: User) => 
   reviewNote: row.review_note ?? undefined,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  submitterGithubId: BigInt(row.submitter_github_id),
-  submitterGithubLogin: row.submitter_github_login,
+  submitterGithubId: githubOf(readAccount(row.submitter)).id,
+  submitterGithubLogin: githubOf(readAccount(row.submitter)).login,
+  submitterAccount: identityOf(readAccount(row.submitter)),
   iconSha256: row.icon_sha256 ?? undefined,
   verifications: mayRead(reader, row.results_owner) ? readSummaries(row.summaries) : [],
   securityScan: mayRead(reader, row.results_owner) ? readScan(row) : undefined,
@@ -121,8 +124,8 @@ async function readDraft(
     } else if (manifest.ok) {
       iconExt = await env.DB.prepare(
         `SELECT ext FROM icons WHERE sha256 = ?1 AND (EXISTS (
-           SELECT 1 FROM icon_uploads WHERE sha256 = ?1 AND github_user_id = ?2) OR EXISTS (
-           SELECT 1 FROM apps WHERE id = ?3 AND icon_sha256 = ?1 AND (owner_github_id = ?2 OR ?4)))`,
+           SELECT 1 FROM icon_uploads WHERE sha256 = ?1 AND account_id = ?2) OR EXISTS (
+           SELECT 1 FROM apps WHERE id = ?3 AND icon_sha256 = ?1 AND (owner_account = ?2 OR ?4)))`,
       )
         .bind(sha256, user.id, manifest.app.id, user.isAdmin ? 1 : 0)
         .first<string>("ext");
@@ -148,7 +151,7 @@ async function readDraft(
 
 /** POST /api/v1/submissions */
 export async function createSubmission(request: Request, env: Cloudflare.Env): Promise<Response> {
-  const user = await requirePublisher(request, env);
+  const user = await requireVerified(request, env);
   if (user instanceof Response) return user;
   const draft = await readDraft(request, env, user);
   if (draft instanceof Response) return draft;
@@ -161,10 +164,10 @@ export async function createSubmission(request: Request, env: Cloudflare.Env): P
   const [checks, inserted, , created] = await env.DB.batch([
     env.DB.prepare(CHECKS).bind(...checked),
     env.DB.prepare(
-      `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status,
+      `INSERT INTO submissions (id, app_id, submitter_account, status,
          latest_revision, created_at, updated_at)
-       SELECT ?6, ?1, ?2, ?7, 'pending', 1, ?8, ?8 FROM (${CHECKS}) WHERE ${ALLOWED}`,
-    ).bind(...checked, id, user.login, now.toISOString()),
+       SELECT ?6, ?1, ?2, 'pending', 1, ?7, ?7 FROM (${CHECKS}) WHERE ${ALLOWED}`,
+    ).bind(...checked, id, now.toISOString()),
     insertRevision(env, draft, now, "s.id = ?", [id], "1"),
     selectOwn(env, id, user),
   ]);
@@ -196,10 +199,10 @@ export async function updateSubmission(
   env: Cloudflare.Env,
   id: string,
 ): Promise<Response> {
-  const user = await requirePublisher(request, env);
+  const user = await requireVerified(request, env);
   if (user instanceof Response) return user;
   const appId = await env.DB.prepare(
-    "SELECT app_id FROM submissions WHERE id = ? AND submitter_github_id = ?",
+    "SELECT app_id FROM submissions WHERE id = ? AND submitter_account = ?",
   )
     .bind(id, user.id)
     .first<string>("app_id");
@@ -208,18 +211,18 @@ export async function updateSubmission(
   if (draft instanceof Response) return draft;
 
   const now = new Date();
-  const editable = `s.id = ? AND s.submitter_github_id = ? AND s.status = 'pending'
+  const editable = `s.id = ? AND s.submitter_account = ? AND s.status = 'pending'
     AND s.latest_revision < ${String(REVISIONS_MAX)}
     AND s.latest_revision = coalesce(?, s.latest_revision)
     AND (? OR NOT EXISTS (
-      SELECT 1 FROM apps WHERE apps.id = s.app_id AND apps.owner_github_id <> s.submitter_github_id))`;
+      SELECT 1 FROM apps WHERE apps.id = s.app_id AND apps.owner_account <> s.submitter_account))`;
   const values = [id, user.id, draft.expectedRevision, user.isAdmin ? 1 : 0];
   const [, updated, , current] = await env.DB.batch([
     insertRevision(env, draft, now, editable, values, "s.latest_revision + 1"),
     env.DB.prepare(
       `UPDATE submissions AS s SET latest_revision = latest_revision + 1, updated_at = ? WHERE ${editable}`,
     ).bind(now.toISOString(), ...values),
-    supersedeUnpublished(env, now.toISOString(), "s.id = ? AND s.submitter_github_id = ?", [id, user.id]),
+    supersedeUnpublished(env, now.toISOString(), "s.id = ? AND s.submitter_account = ?", [id, user.id]),
     selectOwn(env, id, user),
   ]);
   const row = current?.results[0] as SubmissionRow | undefined;
@@ -242,9 +245,9 @@ export async function withdrawSubmission(
   const [updated, , current] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE submissions SET status = 'withdrawn', updated_at = ?
-       WHERE id = ? AND submitter_github_id = ? AND status = 'pending'`,
+       WHERE id = ? AND submitter_account = ? AND status = 'pending'`,
     ).bind(now, id, user.id),
-    supersedeUnpublished(env, now, "s.id = ? AND s.submitter_github_id = ?", [id, user.id]),
+    supersedeUnpublished(env, now, "s.id = ? AND s.submitter_account = ?", [id, user.id]),
     selectOwn(env, id, user),
   ]);
   const row = current?.results[0];
@@ -257,7 +260,7 @@ export async function getSubmission(request: Request, env: Cloudflare.Env, id: s
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
   const row = await env.DB.prepare(`${selectSubmissions(env)} WHERE s.id = ?`).bind(id).first<SubmissionRow>();
-  return row && (row.submitter_github_id === user.id || mayRead(user, row.results_owner))
+  return row && (row.submitter_account === user.id || mayRead(user, row.results_owner))
     ? submissionResponse(request, row, user)
     : notFound();
 }
@@ -272,11 +275,11 @@ export async function listMySubmissions(request: Request, env: Cloudflare.Env): 
     return errorResponse(400, "invalid_query", "the query parameters are not valid", { errors });
   }
   const [count, rows] = await env.DB.batch([
-    env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE submitter_github_id = ?").bind(user.id),
+    env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE submitter_account = ?").bind(user.id),
     env.DB.prepare(
       // The page is chosen first, so that only its rows have their results read.
       `${selectSubmissions(env)} WHERE s.id IN (
-         SELECT id FROM submissions WHERE submitter_github_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?)
+         SELECT id FROM submissions WHERE submitter_account = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?)
        ORDER BY s.created_at DESC, s.id`,
     ).bind(user.id, limit, (page - 1) * limit),
   ]);

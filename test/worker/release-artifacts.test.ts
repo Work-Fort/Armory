@@ -10,7 +10,7 @@ import worker from "../../src/worker/index";
 import { deleteExpiredObjects, RELEASE_ARTIFACTS_PATH } from "../../src/worker/release-artifacts";
 import { sha256Hex } from "../../src/worker/wire";
 import { exampleManifest } from "../fixtures/example-app";
-import { send, signIn, type SendOptions } from "./client";
+import { addAccount, send, signIn, subjectOf, type SendOptions } from "./client";
 import { addScan } from "./scans";
 import { publicAnswers, publicDigests } from "./public";
 
@@ -18,7 +18,7 @@ const BASE = "https://artifacts.example.org/v1";
 const TOKEN = "publish-token";
 const ROOT = 100;
 const bindings: Partial<Cloudflare.Env> = {
-  ADMIN_GITHUB_IDS: String(ROOT),
+  ADMIN_SUBJECTS: subjectOf(ROOT),
   ARTIFACT_PUBLISH_TOKENS: `other, ${TOKEN}`,
 };
 const MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json";
@@ -572,7 +572,7 @@ it("transferred_app_supersedes_the_artifacts_of_its_rejected_submission", async 
   const { id: publishedId } = await publish("slate", { platforms: [live] });
   const id = await submit("slate", { platforms: [platform] }, "0.2.0");
   await register(id, { platforms: [platform] });
-  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ id: 2, login: "bob", type: "User" }));
+  await addAccount(2, "bob");
   await jsonOf(admin("apps/slate/transfer-owner", { github_user_id: "2", github_login: "bob" }), 204);
   expect(await releaseOf(id)).toMatchObject({ status: "superseded", superseded_at: expect.any(String) as string });
   expect(await releaseOf(publishedId)).toMatchObject({ status: "active", superseded_at: null });

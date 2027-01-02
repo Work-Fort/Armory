@@ -2,9 +2,9 @@
 // Reviewing, delisting and transferring workflows.
 import { env } from "cloudflare:workers";
 import { ListWorkflowReviewsResponseSchema, WorkflowReviewResponseSchema, WorkflowSubmissionResponseSchema } from "@workfort/proto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { exampleWorkflow } from "../fixtures/workflow-vectors";
-import { block, COOKIE, send, signIn } from "./client";
+import { addAccount, block, COOKIE, send, signIn } from "./client";
 import { admin, approve, bundleNamed, bundlePath, catalog, edit, found, FULL, messageOf, PATH, post, publish, publisher, QUEUE, read, refused, submissionOf, submit, upload } from "./workflows";
 
 describe("moderating workflows", () => {
@@ -67,18 +67,14 @@ describe("moderating workflows", () => {
   });
 
   it("transfers a workflow, which its old owner can't update any more", async () => {
-    const github = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(Response.json({ id: 2, login: "bob", type: "User" })));
-    try {
-      await publish();
-      const before = (await read("/catalog.json")).headers.get("ETag");
-      expect((await post("workflows/purchases/transfer-owner", { github_user_id: "2", github_login: "bob" })).status).toBe(204);
-      await refused(post("workflows/purchases/transfer-owner", { github_user_id: "2", github_login: "bob" }), 409, "already_owner");
-      await refused(submit(exampleWorkflow("purchases", { version: "0.2.0" })), 403, "not_owner");
-      expect((await read("/catalog.json")).headers.get("ETag")).toBe(before);
-      expect((await audit()).at(-1)).toMatchObject({ action: "transfer_owner", target_type: "workflow" });
-    } finally {
-      github.mockRestore();
-    }
+    await addAccount(2, "bob");
+    await publish();
+    const before = (await read("/catalog.json")).headers.get("ETag");
+    expect((await post("workflows/purchases/transfer-owner", { github_user_id: "2", github_login: "bob" })).status).toBe(204);
+    await refused(post("workflows/purchases/transfer-owner", { github_user_id: "2", github_login: "bob" }), 409, "already_owner");
+    await refused(submit(exampleWorkflow("purchases", { version: "0.2.0" })), 403, "not_owner");
+    expect((await read("/catalog.json")).headers.get("ETag")).toBe(before);
+    expect((await audit()).at(-1)).toMatchObject({ action: "transfer_owner", target_type: "workflow" });
   });
 
   it("lets an app and a workflow have the same name", async () => {

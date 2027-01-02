@@ -3,84 +3,68 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base64Url } from "../../src/worker/session";
 import { sha256Hex } from "../../src/worker/wire";
-import { addAdmin, block, COOKIE, ORIGIN, send, signIn } from "./client";
+import { addAccount, addAdmin, block, COOKIE, ISSUER, keyOf, ORIGIN, send, signIn, subjectOf } from "./client";
+import {
+  ACCESS_TOKEN, ALICE, callback, CLIENT_ID, CLIENT_SECRET, configuration, mockIssuer, oidcBindings as bindings, signInAs, start,
+  type Answers,
+} from "./issuer";
 
-const GITHUB_TOKEN = "gho_must-never-be-kept";
-const bindings = { GITHUB_CLIENT_ID: "client-1", GITHUB_CLIENT_SECRET: "app-secret" };
 const DAY = 24 * 60 * 60 * 1000;
-
-interface GitHubAnswers {
-  token?: unknown;
-  user?: unknown;
-  status?: number;
-}
-
-/** Stands in for GitHub. Any other outgoing request fails the test. */
-function mockGitHub({
-  token = { access_token: GITHUB_TOKEN, token_type: "bearer", scope: "" },
-  user = { id: 583231, login: "octocat", email: "private@example.org" },
-  status = 200,
-}: GitHubAnswers = {}) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-    if (input === "https://github.com/login/oauth/access_token") return Promise.resolve(Response.json(token));
-    if (input === "https://api.github.com/user") return Promise.resolve(Response.json(user, { status }));
-    return Promise.reject(new Error("unexpected request"));
-  });
-}
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** GET /auth/github, and what the browser takes from it to the callback. */
-async function start(base = ORIGIN, query = "") {
-  const response = await send(`/auth/github${query}`, { bindings, base });
-  expect(response.status).toBe(302);
-  const location = new URL(response.headers.get("Location") ?? "");
-  const setCookie = response.headers.get("Set-Cookie") ?? "";
-  return {
-    location,
-    setCookie,
-    cookie: setCookie.split(";")[0] ?? "",
-    state: location.searchParams.get("state") ?? "",
-  };
-}
-
-const callback = (query: string, cookie?: string, base = ORIGIN) =>
-  send(`/auth/github/callback?${query}`, { bindings, cookie, base });
-
 const sessions = async () =>
-  (await env.DB.prepare("SELECT * FROM sessions").all()).results;
+  (await env.DB.prepare("SELECT s.*, a.subject FROM sessions AS s JOIN accounts AS a ON a.id = s.account_id").all()).results;
+const accounts = async () => (await env.DB.prepare("SELECT * FROM accounts ORDER BY id").all()).results;
 
-describe("GET /auth/github", () => {
-  it("sends the browser to GitHub with state and PKCE, and without a scope", async () => {
+describe("GET /auth/login", () => {
+  it("sends the browser to the issuer with state, nonce and PKCE", async () => {
+    mockIssuer();
     const { location, setCookie, cookie, state } = await start();
-    expect(location.origin + location.pathname).toBe("https://github.com/login/oauth/authorize");
-    expect([...location.searchParams.keys()].sort()).toEqual([
-      "client_id", "code_challenge", "code_challenge_method", "redirect_uri", "state",
-    ]);
-    expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/github/callback`);
-    expect(location.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(setCookie).toMatch(
-      /^__Host-armory_oauth=[\w-]{43}\.[\w-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/,
-    );
-    const verifier = cookie.split(".")[1] ?? "";
+    expect(location.origin + location.pathname).toBe(`${ISSUER}/authorize`);
+    const [, verifier = "", nonce] = cookie.split(".");
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-    expect(location.searchParams.get("code_challenge")).toBe(base64Url(new Uint8Array(digest)));
-    expect((await start()).state).not.toBe(state);
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      tenant: "1", response_type: "code", client_id: CLIENT_ID, redirect_uri: `${ORIGIN}/auth/callback`, scope: "openid profile email",
+      state, nonce, code_challenge: base64Url(new Uint8Array(digest)), code_challenge_method: "S256",
+    });
+    expect(setCookie).toMatch(
+      /^__Host-armory_sign_in=[\w-]{43}\.[\w-]{43}\.[\w-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/,
+    );
+    const next = await start();
+    expect(next.state).not.toBe(state);
+    expect(next.cookie.split(".")[2]).not.toBe(nonce);
   });
 
-  it("answers 503 until the OAuth app is set up", async () => {
-    for (const path of ["/auth/github", "/auth/github/callback"]) {
-      const response = await send(path);
-      expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ code: "sign_in_unavailable" });
+  it("answers 503 until the client is set up, and with an address that is not safe", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    for (const path of ["/auth/login", "/auth/callback"]) {
+      for (const change of [{ OIDC_CLIENT_ID: "" }, { OIDC_CLIENT_SECRET: undefined }, { OIDC_ISSUER: "" }, { OIDC_ISSUER: "http://id.test" }]) {
+        const response = await send(path, { bindings: { ...bindings, ...change } });
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({ code: "sign_in_unavailable" });
+      }
+    }
+  });
+
+  it("goes nowhere if the configuration is another issuer's or not safe", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    for (const change of [
+      { issuer: "https://evil.test" }, { issuer: `${ISSUER}/` }, { authorization_endpoint: "http://id.test/a" }, { token_endpoint: undefined },
+      { jwks_uri: "javascript:alert(1)" },
+    ]) {
+      mockIssuer({ configuration: { ...configuration, ...change } });
+      const response = await send("/auth/login", { bindings });
+      expect(response.status, JSON.stringify(change)).toBe(502);
+      expect(await response.json()).toMatchObject({ code: "issuer_error" });
     }
   });
 
   it("limits sign-ins when the limiter is bound", async () => {
     const limit = vi.fn(() => Promise.resolve({ success: false }));
-    for (const path of ["/auth/github", "/auth/github/callback"]) {
+    for (const path of ["/auth/login", "/auth/callback"]) {
       const response = await send(path, {
         bindings: { ...bindings, SIGN_IN_RATE_LIMITER: { limit } },
         headers: { "CF-Connecting-IP": "192.0.2.1" },
@@ -91,7 +75,7 @@ describe("GET /auth/github", () => {
   });
 
   it("allows only GET", async () => {
-    for (const path of ["/auth/github", "/auth/github/callback"]) {
+    for (const path of ["/auth/login", "/auth/callback"]) {
       const response = await send(path, { method: "POST" });
       expect(response.status).toBe(405);
       expect(response.headers.get("Allow")).toBe("GET");
@@ -99,45 +83,79 @@ describe("GET /auth/github", () => {
   });
 });
 
-describe("GET /auth/github/callback", () => {
-  it("signs in, and keeps neither the GitHub token nor its own", async () => {
-    const github = mockGitHub();
-    const log = [vi.spyOn(console, "log"), vi.spyOn(console, "error")];
+describe("GET /auth/callback", () => {
+  it("signs in, and keeps neither a token of the issuer nor its own", async () => {
+    const issuer = mockIssuer();
+    const log = (["log", "error", "warn", "info"] as const).map((name) => vi.spyOn(console, name));
     const { cookie, state } = await start();
-    const response = await callback(`code=c0de&state=${state}`, cookie);
+    const response = await callback(`code=c0de&state=${state}&iss=${encodeURIComponent(ISSUER)}`, cookie);
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("/");
 
-    const [exchange, profile] = github.mock.calls;
-    const sent = new URLSearchParams(exchange?.[1]?.body as URLSearchParams);
-    expect(Object.fromEntries(sent)).toEqual({
-      client_id: "client-1",
-      client_secret: "app-secret",
-      code: "c0de",
-      redirect_uri: `${ORIGIN}/auth/github/callback`,
-      code_verifier: cookie.split(".")[1],
+    const exchange = issuer.mock.calls.find(([input]) => input === configuration.token_endpoint)?.[1];
+    expect(Object.fromEntries(new URLSearchParams(exchange?.body as URLSearchParams))).toEqual({
+      grant_type: "authorization_code", code: "c0de", redirect_uri: `${ORIGIN}/auth/callback`, code_verifier: cookie.split(".")[1],
     });
-    expect(new Headers(profile?.[1]?.headers).get("Authorization")).toBe(`Bearer ${GITHUB_TOKEN}`);
-    expect(github).toHaveBeenCalledTimes(2);
+    expect(new Headers(exchange?.headers).get("Authorization")).toBe(`Basic ${btoa("armory+client:s3cret%3A%2F%2B%25")}`);
 
     const cookies = response.headers.getSetCookie();
     expect(cookies).toHaveLength(2);
     const token = /^__Host-armory_session=([\w-]{43}); Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800$/.exec(
       cookies[0] ?? "",
     )?.[1];
-    expect(cookies[1]).toBe("__Host-armory_oauth=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    expect(cookies[1]).toBe("__Host-armory_sign_in=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
 
     const rows = await sessions();
-    expect(rows).toMatchObject([
-      { token_hash: await sha256Hex(token ?? ""), github_user_id: 583231, github_login: "octocat" },
-    ]);
+    expect(rows).toMatchObject([{ token_hash: await sha256Hex(token ?? ""), subject: ALICE.sub }]);
     const { created_at: created, expires_at: expires } = rows[0] as Record<string, string>;
     expect(Date.parse(expires ?? "") - Date.parse(created ?? "")).toBe(7 * DAY);
+    expect(await accounts()).toMatchObject([{
+      issuer: ISSUER, subject: ALICE.sub, handle: "alice", display_name: "Alice A.", verified_email: "alice@mail.test", github_user_id: null, github_login: null,
+    }]);
 
-    const kept = JSON.stringify([rows, [...response.headers], log.map(({ mock }) => mock.calls)]);
-    expect(kept).not.toContain(GITHUB_TOKEN);
+    const kept = JSON.stringify([rows, await accounts(), [...response.headers], log.map(({ mock }) => mock.calls)]);
+    for (const secret of [ACCESS_TOKEN, "eyJ", CLIENT_SECRET]) expect(kept).not.toContain(secret);
     expect(JSON.stringify(rows)).not.toContain(token);
-    expect(await (await send("/api/v1/me", { token })).json()).toMatchObject({ authenticated: true });
+    expect(await (await send("/api/v1/me", { token })).json()).toEqual({
+      authenticated: true,
+      user: {
+        github_user_id: "0", github_login: "", is_admin: false, is_blocked: false, email_verified: true,
+        account: { key: { issuer: ISSUER, subject: ALICE.sub }, handle: "alice", display_name: "Alice A." },
+      },
+    });
+  });
+
+  it("puts the secret in the body for an issuer that wants it there", async () => {
+    const issuer = mockIssuer({ configuration: { ...configuration, token_endpoint_auth_methods_supported: ["client_secret_post"] } });
+    const { cookie, state } = await start();
+    expect((await callback(`code=c&state=${state}`, cookie)).status).toBe(302);
+    const exchange = issuer.mock.calls.find(([input]) => input === configuration.token_endpoint)?.[1];
+    expect(Object.fromEntries(new URLSearchParams(exchange?.body as URLSearchParams))).toMatchObject({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET });
+    expect(new Headers(exchange?.headers).has("Authorization")).toBe(false);
+  });
+
+  it("asks for the user if the ID token says nothing of the address, and believes only answers about them", async () => {
+    const claims = { email: undefined, email_verified: undefined, name: undefined };
+    for (const [userinfo, email] of [
+      [{ sub: ALICE.sub, email: "a@mail.test", email_verified: true, name: "From there" }, "a@mail.test"],
+      [{ sub: "other", email: "b@mail.test", email_verified: true }, null],
+      [{ sub: ALICE.sub, email: "c@mail.test", email_verified: "true" }, null],
+    ] as const) {
+      const issuer = mockIssuer({ claims, userinfo });
+      const { cookie, state } = await start();
+      expect((await callback(`code=c&state=${state}`, cookie)).status).toBe(302);
+      expect(await accounts()).toMatchObject([{ subject: ALICE.sub, verified_email: email }]);
+      issuer.mockRestore();
+    }
+  });
+
+  it("updates the names and the address at the next sign-in, and keeps no name that looks like an address", async () => {
+    await signInAs();
+    await signInAs({ preferred_username: "alice@mail.test", name: "Alice\u202e", email: "new@mail.test, x@evil.test" });
+    expect(await accounts()).toMatchObject([{ subject: ALICE.sub, handle: null, display_name: null, verified_email: null }]);
+    await signInAs({ email_verified: false });
+    expect(await accounts()).toMatchObject([{ handle: "alice", verified_email: null }]);
+    expect(await accounts()).toHaveLength(1);
   });
 
   /** Where a whole sign-in with this return_to ends. */
@@ -151,7 +169,7 @@ describe("GET /auth/github/callback", () => {
   };
 
   it("goes back to the page where the sign-in started", async () => {
-    mockGitHub();
+    mockIssuer();
     expect(await endsAt("/submit?from=abc")).toBe("/submit?from=abc");
     for (const [path, expected = path] of [
       ["/submit?edit=sub_1&from=abc"],
@@ -166,7 +184,7 @@ describe("GET /auth/github/callback", () => {
   });
 
   it("never goes to another site", async () => {
-    mockGitHub();
+    mockIssuer();
     for (const path of [
       "", "submit", "//evil.com", "///evil.com", "https://evil.com", "/\\evil.com", "\\\\evil.com", "javascript:alert(1)",
       "/.//evil.com", "/x/..//evil.com", "/./\\evil.com", "/\t/evil.com", "/\n/evil.com", "/submit\r\nX-Evil: 1", "/\0", "/\u0085",
@@ -177,7 +195,7 @@ describe("GET /auth/github/callback", () => {
   });
 
   it("checks the path in the cookie again", async () => {
-    mockGitHub();
+    mockIssuer();
     for (const kept of ["//evil.com", "%2F%2Fevil.com", "https%3A%2F%2Fevil.com", "%2F%5Cevil.com", "%2F%0A%2Fevil.com", "%", ""]) {
       const { cookie, state } = await start();
       const response = await callback(`code=c&state=${state}`, `${cookie}.${kept}`);
@@ -185,15 +203,17 @@ describe("GET /auth/github/callback", () => {
     }
   });
 
-  it("refuses a wrong, missing or reused state without asking GitHub", async () => {
-    const github = mockGitHub();
+  it("refuses a wrong, missing or reused state without asking the issuer", async () => {
+    mockIssuer();
     const { cookie, state } = await start();
     const other = await start();
+    const issuer = mockIssuer();
+    issuer.mockClear();
     for (const [query, sent] of [
       [`code=c&state=${other.state}`, cookie],
       ["code=c", cookie],
-      ["code=c&state=", "__Host-armory_oauth=."],
-      ["code=c&state=", "__Host-armory_oauth="],
+      ["code=c&state=", "__Host-armory_sign_in=.."],
+      ["code=c&state=", "__Host-armory_sign_in="],
       [`code=c&state=${state}`, undefined],
       // The name that only counts on localhost.
       [`code=c&state=${state}`, cookie.replace("__Host-", "")],
@@ -201,51 +221,68 @@ describe("GET /auth/github/callback", () => {
       const response = await callback(query, sent);
       expect(response.status, query).toBe(400);
       expect(await response.json()).toMatchObject({ code: "invalid_state" });
-      expect(response.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-armory_oauth=;.*Max-Age=0$/)]);
+      expect(response.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-armory_sign_in=;.*Max-Age=0$/)]);
     }
-    expect(github).not.toHaveBeenCalled();
+    expect(issuer).not.toHaveBeenCalled();
     expect(await sessions()).toEqual([]);
   });
 
-  it("does not sign in when the user or GitHub refuses", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const attempt = async (query = "code=c") => {
-      const { cookie, state } = await start();
-      const response = await callback(`${query}&state=${state}`, cookie);
-      return [response.status, (await response.json<{ code: string }>()).code];
-    };
+  const attempt = async (query = "code=c", answers: Answers = {}) => {
+    mockIssuer(answers);
+    const { cookie, state } = await start();
+    const response = await callback(`${query}&state=${state}`, cookie);
+    return response.status === 302 ? 302 : [response.status, (await response.json<{ code: string }>()).code];
+  };
+
+  it("does not sign in when the user or the issuer refuses", async () => {
+    const log = vi.spyOn(console, "error").mockReturnValue();
     expect(await attempt("error=access_denied")).toEqual([400, "sign_in_refused"]);
+    expect(await attempt(`code=c&iss=${encodeURIComponent("https://evil.test")}`)).toEqual([400, "wrong_issuer"]);
     for (const answers of [
-      { token: { error: "bad_verification_code" } },
-      { token: null },
-      { status: 401 },
-      { user: { login: "octocat" } },
-      { user: { id: "583231", login: "octocat" } },
-      { user: { id: 0, login: "octocat" } },
+      { token: { error: "invalid_grant" } }, { token: null }, { token: { id_token: "x" } }, { token: { id_token: "a.b.c" } }, { status: 401 },
     ]) {
-      mockGitHub(answers);
-      expect(await attempt(), JSON.stringify(answers)).toEqual([502, "github_error"]);
+      expect(await attempt("code=c", answers), JSON.stringify(answers)).toEqual([502, "issuer_error"]);
     }
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("down"));
-    expect(await attempt()).toEqual([502, "github_error"]);
-    expect(await sessions()).toEqual([]);
+    expect([await sessions(), await accounts()]).toEqual([[], []]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/mail\.test|eyJ/);
+  });
+
+  it("takes only a valid ID token: its signature, issuer, audience, times, nonce and subject", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    const now = Math.floor(Date.now() / 1000);
+    for (const answers of [
+      { signing: { key: "stranger" } }, { signing: { header: { alg: "none" } } }, { signing: { header: { alg: "HS256" } } },
+      { signing: { header: { kid: "k2" } } }, { signing: { header: { crit: ["x"] } } },
+      ...[
+        { iss: "https://evil.test" }, { iss: `${ISSUER}/` }, { iss: undefined }, { aud: "other" }, { aud: [CLIENT_ID, "other"] },
+        { aud: [CLIENT_ID, "other"], azp: "other" }, { azp: "other" }, { aud: undefined }, { exp: now - 120 }, { exp: undefined },
+        { exp: String(now + 300) }, { iat: now + 600 }, { iat: undefined }, { nbf: now + 600 }, { nonce: "x" }, { nonce: undefined },
+        { sub: undefined }, { sub: "" }, { sub: 7 }, { sub: "x".repeat(256) },
+      ].map((claims) => ({ claims })),
+    ] as Answers[]) {
+      expect(await attempt("code=c", answers), JSON.stringify(answers)).toEqual([502, "issuer_error"]);
+    }
+    expect([await sessions(), await accounts()]).toEqual([[], []]);
+    for (const claims of [{ aud: [CLIENT_ID] }, { aud: [CLIENT_ID, "other"], azp: CLIENT_ID }, { exp: now - 30 }]) {
+      expect(await attempt("code=c", { claims }), JSON.stringify(claims)).toBe(302);
+    }
   });
 
   it("replaces the browser's old session and removes expired ones", async () => {
-    mockGitHub();
+    mockIssuer();
     const old = await signIn(1);
     await signIn(2, "gone", "2026-01-01T00:00:00.000Z");
     await signIn(3);
     const { cookie, state } = await start();
     await callback(`code=c&state=${state}`, `${cookie}; ${COOKIE}=${old}`);
-    expect((await sessions()).map((row) => row.github_user_id).sort()).toEqual([3, 583231]);
+    expect((await sessions()).map((row) => row.subject).sort()).toEqual([ALICE.sub, subjectOf(3)]);
   });
 
   it("uses plain cookies on http://localhost only", async () => {
-    mockGitHub();
+    mockIssuer();
     const base = "http://localhost:8787";
     const { cookie, setCookie, state } = await start(base);
-    expect(setCookie).toMatch(/^armory_oauth=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600$/);
+    expect(setCookie).toMatch(/^armory_sign_in=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600$/);
     const response = await callback(`code=c&state=${state}`, cookie, base);
     expect(response.headers.getSetCookie()[0]).toMatch(/^armory_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax;/);
     expect((await start("http://armory.test")).setCookie).toContain("; Secure;");
@@ -281,11 +318,12 @@ describe("POST /auth/logout", () => {
 
 describe("GET /api/v1/me", () => {
   const me = async (token?: string, admins?: string) =>
-    (await send("/api/v1/me", { token, bindings: { ADMIN_GITHUB_IDS: admins } })).json();
+    (await send("/api/v1/me", { token, bindings: { ADMIN_SUBJECTS: admins } })).json();
   const user = (is_admin: boolean, is_blocked: boolean) => ({
     authenticated: true,
-    // email_verified is for accounts, which Armory does not have yet.
-    user: { github_user_id: "7", github_login: "hubot", is_admin, is_blocked, email_verified: false },
+    user: {
+      github_user_id: "7", github_login: "hubot", account: { key: keyOf(7), handle: "hubot" }, is_admin, is_blocked, email_verified: true,
+    },
   });
 
   it("knows nobody without a valid, unexpired session", async () => {
@@ -310,11 +348,20 @@ describe("GET /api/v1/me", () => {
     expect(await me(token)).toEqual(user(false, false));
   });
 
-  it("takes the first admins from ADMIN_GITHUB_IDS, by exact ID", async () => {
+  it("takes the first admins from ADMIN_SUBJECTS, by exact subject", async () => {
     const token = await signIn(7, "hubot");
-    for (const ids of ["7", "1, 7", " 7 ,"]) expect(await me(token, ids), ids).toEqual(user(true, false));
-    for (const ids of ["", "77", "1", "hubot", "07", "7.0", "7 8"]) {
-      expect(await me(token, ids), ids).toEqual(user(false, false));
+    for (const subjects of ["subject-7", "x, subject-7", " subject-7 ,"]) expect(await me(token, subjects), subjects).toEqual(user(true, false));
+    for (const subjects of ["", "subject-77", "7", "hubot", "user7@mail.test", "Subject-7", "subject-7 x", `${ISSUER}/subject-7`]) {
+      expect(await me(token, subjects), subjects).toEqual(user(false, false));
+    }
+  });
+
+  it("ends every session of another issuer", async () => {
+    await addAccount(7, "hubot");
+    const token = await signIn(7, "hubot");
+    for (const issuer of ["https://other.test", "", undefined]) {
+      const response = await send("/api/v1/me", { token, bindings: { OIDC_ISSUER: issuer, ADMIN_SUBJECTS: subjectOf(7) } });
+      expect(await response.json(), issuer).toEqual({ authenticated: false });
     }
   });
 });

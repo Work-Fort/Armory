@@ -237,7 +237,7 @@ describe("links", () => {
     const { id } = await handIn("bound");
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+        `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
            description, status, published_revision_id, created_at, updated_at)
          VALUES ('sub_1', ?, 'x', '{}', 'c', 'l', 't', 'd', 'published', 'rev_sub_1_1', 'x', 'x')`,
       ).bind(OWNER),
@@ -245,7 +245,7 @@ describe("links", () => {
     ]);
     const [owner, newOwner] = [await signIn(OWNER), await signIn(NEW_OWNER)];
     expect((await askLink(owner, id)).status).toBe(200);
-    await env.DB.prepare("UPDATE apps SET owner_github_id = ?").bind(NEW_OWNER).run();
+    await env.DB.prepare("UPDATE apps SET owner_account = ?").bind(NEW_OWNER).run();
     await refused(askLink(owner, id), 404, "not_found");
     expect((await askLink(newOwner, id)).status).toBe(200);
   });

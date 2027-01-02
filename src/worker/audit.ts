@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { User } from "./session";
+import type { Account } from "./accounts";
 
 /** Who did something. */
-export type Actor = Pick<User, "id" | "login">;
+export type Actor = Omit<Account, "id">;
 
-/** Armory itself. No user has the ID 0. */
-export const AUTOMATED_REVIEW: Actor = { id: 0, login: "automated_review" };
+/** Armory itself. No user has the GitHub ID 0. */
+export const AUTOMATED_REVIEW = {
+  issuer: null, subject: null, handle: null, displayName: null, githubId: 0, githubLogin: "automated_review",
+} as const satisfies Actor;
 
 export interface AuditEntry {
   action: string;
   targetType: "submission" | "app" | "workflow_submission" | "workflow" | "user";
   targetId: string;
-  /** GitHub user IDs in it must be strings. */
+  /** If the target is a user with an account: targetId is the subject. */
+  targetIssuer?: string;
+  /** Never an email address. GitHub user IDs in it must be strings. */
   details?: Record<string, unknown>;
   /** An SQL expression without parameters: a JSON object with more details, from the rows of `when`. */
   storedDetails?: string;
@@ -41,10 +45,11 @@ export async function audited(
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO audit_log (id, actor_github_id, actor_github_login, action, target_type, target_id,
-         created_at, details_json)
-       SELECT ?, ?, ?, ?, ?, ?, ?, json_patch(?, ${entry.storedDetails ?? "'{}'"}) ${entry.when}`,
+         created_at, actor_issuer, actor_subject, actor_handle, actor_display_name, target_issuer, details_json)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, json_patch(?, ${entry.storedDetails ?? "'{}'"}) ${entry.when}`,
     ).bind(
-      id, actor.id, actor.login, entry.action, entry.targetType, entry.targetId, now,
+      id, actor.githubId ?? 0, actor.githubLogin ?? "", entry.action, entry.targetType, entry.targetId, now,
+      actor.issuer, actor.subject, actor.handle, actor.displayName, entry.targetIssuer ?? null,
       JSON.stringify(entry.details ?? {}), ...entry.values,
     ),
     ...changes(id),

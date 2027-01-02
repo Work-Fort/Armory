@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { updateAllAdvisories } from "./advisories";
+import { deliverAdvisories } from "./advisory-mail";
 import { health } from "./health";
 import { deleteUnusedIcons, iconPreview } from "./icons";
 import { publicApi } from "./public-api";
@@ -10,7 +12,10 @@ import { verificationsApi } from "./verifications";
 import { deleteUnusedBundles } from "./workflow-submissions";
 
 /** Paths that are never the SPA's. Keep run_worker_first in wrangler.toml in step. */
-const WORKER_PATHS = /^\/(?:catalog\.json$|(?:api|auth|icons|assets|workflows\/sha256)\/)/;
+const WORKER_PATHS = /^\/(?:(?:catalog|advisories)\.json$|(?:api|auth|icons|assets|workflows\/sha256)\/)/;
+
+/** How much mail each run of the cron trigger sends at most. */
+const MAIL_PER_RUN = 300;
 
 async function route(
   request: Request,
@@ -32,7 +37,7 @@ async function route(
 
   const response =
     (await verificationsApi(request, env)) ??
-    (await securityScansApi(request, env)) ??
+    (await securityScansApi(request, env, ctx)) ??
     (await releaseArtifactsApi(request, env)) ??
     (await privateApi(request, env));
   if (response) return response;
@@ -61,6 +66,8 @@ export default {
     // None may keep the others from running.
     const results = await Promise.allSettled([
       deleteUnusedIcons(env), deleteDelistedManifests(env), deleteExpiredObjects(env), deleteUnusedBundles(env),
+      // Also if it fails: older mail can wait for it.
+      updateAllAdvisories(env).finally(() => deliverAdvisories(env, MAIL_PER_RUN)),
     ]);
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;

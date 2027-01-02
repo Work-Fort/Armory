@@ -2,8 +2,9 @@
 // Reviewing submissions and managing published apps. The search index follows
 // apps through its triggers.
 import { GetAdminSubmissionResponseSchema, ListAdminSubmissionsResponseSchema } from "@workfort/proto";
+import { followAdvisories } from "./advisories";
 import { AUDITED, audited } from "./audit";
-import { namedUser } from "./auth";
+import { accountDetails, detailsOf, namedUser, readAccount, refuseUnlinked, USER_FIELDS } from "./accounts";
 import { Fields, REASON } from "./body";
 import { deleteDelistedManifests, supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, notFound } from "./responses";
@@ -50,7 +51,7 @@ function review(row: ReviewRow, origin: string, admin: User) {
     warnings: [...reviewWarnings({
       app: catalogApp(row, origin),
       iconSha256: row.icon_sha256,
-      submitterLogin: row.submitter_github_login,
+      submitter: readAccount(row.submitter),
       published: published && { app: published, iconSha256: row.app_icon_sha256 },
       delisted: row.app_status === "delisted" ? { reason: row.delist_reason } : undefined,
       verifications,
@@ -123,12 +124,12 @@ export const publishApp = (
   auditId: string,
 ): D1PreparedStatement[] => [
   env.DB.prepare(
-    `UPDATE submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE submissions SET status = 'approved', reviewed_by_account = ?, reviewed_at = ?,
        review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
   ).bind(reviewer, now, note, now, id, auditId),
   // An older one, such as an admin's, could bring an old version back.
   env.DB.prepare(
-    `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
        review_note = 'Another submission for this app was approved.', updated_at = ?
      WHERE app_id = (SELECT app_id FROM submissions WHERE id = ?) AND status = 'pending' AND ${AUDITED}`,
   ).bind(reviewer, now, now, id, auditId),
@@ -144,9 +145,9 @@ export const publishApp = (
   ).bind(now, id, auditId),
   // An update keeps the owner, whoever submitted it.
   env.DB.prepare(
-    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+    `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
        description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
-     SELECT s.app_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
+     SELECT s.app_id, s.submitter_account, '', r.manifest_json,
        r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
        r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, 'published', r.id, ?, ?
      FROM submissions AS s JOIN submission_revisions AS r ON r.submission_id = s.id
@@ -168,15 +169,14 @@ export const closeApp = (
   auditId: string,
 ): D1PreparedStatement[] => [
   env.DB.prepare(
-    `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
        review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
   ).bind(reviewer, now, reason, now, id, auditId),
   supersedeUnpublished(env, now, `s.id = ? AND ${AUDITED}`, [id, auditId]),
 ];
 
 /** More of an audit entry about the submission `s` that is published. */
-export const PUBLISHED_APP = `'app_id', s.app_id, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
-  'submitter_github_login', s.submitter_github_login,
+export const PUBLISHED_APP = `'app_id', s.app_id, ${accountDetails("submitter", "s.submitter_account")},
   'rejected_submissions', ${pendingIds("p.app_id = s.app_id AND p.id <> s.id")}`;
 
 /**
@@ -221,6 +221,7 @@ export async function approveSubmission(
     select,
   );
   const waived = !done && waiver !== undefined && (await waivePublished(env, APPS, admin, now, { id, revision, reason: waiver }));
+  if (done || waived) await followAdvisories(env, APPS, id);
   return (done || waived) && row
     ? submissionResponse(request, row, admin)
     : (gate.refusal(row) ?? decisionRefusal(row as Decided | undefined, revision, APPS));
@@ -248,8 +249,7 @@ export async function rejectSubmission(
       targetType: "submission",
       targetId: id,
       details: { revision, reason },
-      storedDetails: `json_object('app_id', s.app_id, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
-        'submitter_github_login', s.submitter_github_login)`,
+      storedDetails: `json_object('app_id', s.app_id, ${accountDetails("submitter", "s.submitter_account")})`,
       when: "FROM submissions AS s WHERE s.id = ? AND s.status = 'pending' AND s.latest_revision = ?",
       values: [id, revision],
     },
@@ -294,7 +294,7 @@ export async function delistApp(
         `UPDATE apps SET status = 'delisted', delist_reason = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
       ).bind(reason, now, id, auditId),
       env.DB.prepare(
-        `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+        `UPDATE submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
            review_note = 'The app was delisted.', updated_at = ?
          WHERE app_id = ? AND status = 'pending' AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, auditId),
@@ -327,10 +327,12 @@ export async function transferApp(
   admin: User,
   id: string,
 ): Promise<Response> {
-  const fields = await Fields.read(request, ["github_user_id", "github_login"]);
+  const fields = await Fields.read(request, USER_FIELDS);
   if (fields instanceof Response) return fields;
   const owner = await namedUser(env, fields);
   if (owner instanceof Response) return owner;
+  const unlinked = refuseUnlinked(owner);
+  if (unlinked) return unlinked;
 
   const now = new Date().toISOString();
   const { done, row } = await audited(
@@ -339,32 +341,31 @@ export async function transferApp(
       action: "transfer_owner",
       targetType: "app",
       targetId: id,
-      details: { to_github_id: String(owner.id), to_github_login: owner.login },
-      storedDetails: `json_object('from_github_id', CAST(a.owner_github_id AS TEXT),
-        'from_github_login', a.owner_github_login,
-        'rejected_submissions', ${pendingIds("p.app_id = a.id AND p.submitter_github_id = a.owner_github_id")})`,
-      when: `FROM apps AS a WHERE a.id = ? AND a.owner_github_id <> ?
-        AND NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE github_user_id = ?)`,
+      details: detailsOf("to", owner),
+      storedDetails: `json_object(${accountDetails("from", "a.owner_account")},
+        'rejected_submissions', ${pendingIds("p.app_id = a.id AND p.submitter_account = a.owner_account")})`,
+      when: `FROM apps AS a WHERE a.id = ? AND a.owner_account <> ?
+        AND NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE account_id = ?)`,
       values: [id, owner.id, owner.id],
     },
     (auditId) => [
       // Before the change of the owner, because it reads the old one.
       env.DB.prepare(
-        `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+        `UPDATE submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
            review_note = 'The app was transferred to another owner.', updated_at = ?
          WHERE app_id = ? AND status = 'pending'
-           AND submitter_github_id = (SELECT owner_github_id FROM apps WHERE id = ?) AND ${AUDITED}`,
+           AND submitter_account = (SELECT owner_account FROM apps WHERE id = ?) AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, id, auditId),
       supersedeUnpublished(env, now, `s.app_id = ? AND ${AUDITED}`, [id, auditId]),
       env.DB.prepare(
-        `UPDATE apps SET owner_github_id = ?, owner_github_login = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(owner.id, owner.login, id, auditId),
+        `UPDATE apps SET owner_account = ? WHERE id = ? AND ${AUDITED}`,
+      ).bind(owner.id, id, auditId),
     ],
-    env.DB.prepare("SELECT owner_github_id FROM apps WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT owner_account FROM apps WHERE id = ?").bind(id),
   );
   if (done) return new Response(null, { status: 204 });
   if (!row) return notFound();
-  return (row as { owner_github_id: number }).owner_github_id === owner.id
+  return (row as { owner_account: number }).owner_account === owner.id
     ? errorResponse(409, "already_owner", "the app already belongs to this user")
     : errorResponse(409, "blocked", "this user is blocked");
 }

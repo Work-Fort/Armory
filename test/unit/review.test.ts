@@ -16,7 +16,7 @@ const passed = ["linux/amd64", "linux/arm64"].map((platform) => ({ platform, she
 
 const warnings = (more: Partial<Reviewed> = {}) =>
   reviewWarnings({
-    app: appOf(), iconSha256: null, submitterLogin: "example-org", verifications: passed, comparisons: [], ...more,
+    app: appOf(), iconSha256: null, submitter: { githubLogin: "example-org", handle: null, subject: "s" }, verifications: passed, comparisons: [], ...more,
   });
 
 describe("imageOwner", () => {
@@ -37,11 +37,11 @@ describe("imageOwner", () => {
 describe("reviewWarnings", () => {
   it("has none for a new app from the image's owner, in any case", () => {
     expect(warnings()).toEqual([]);
-    expect(warnings({ submitterLogin: "Example-Org" })).toEqual([]);
+    expect(warnings({ submitter: { githubLogin: "Example-Org", handle: null, subject: "s" } })).toEqual([]);
   });
 
   it("warns if the image is somebody else's or names no owner", () => {
-    expect(warnings({ submitterLogin: "mallory" })).toEqual([
+    expect(warnings({ submitter: { githubLogin: "mallory", handle: null, subject: "s" } })).toEqual([
       { code: "registry_owner_mismatch", message: "The image belongs to example-org, but the submitter is mallory" },
     ]);
     const app = appOf((m) => (m.container.image = `nginx:1.0@${DIGEST}`));

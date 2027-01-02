@@ -3,6 +3,7 @@
 import { create } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
 import { DelistAppRequestSchema, toWireJson, TransferAppOwnerRequestSchema } from "@workfort/proto";
+import { isNamed, userFieldsOf, type NamedUser } from "./account";
 import { query, run } from "./api";
 import { ListView, type ListState, type Page } from "./list-view";
 import { pillRow } from "./overflow";
@@ -48,26 +49,12 @@ export const statusControl = (status: string, change: (status: string) => void) 
       <void-segmented-control-item value="rejected">Rejected</void-segmented-control-item>
     </void-segmented-control>`;
 
-/** The fields of a dialog or form that names a GitHub user. */
-export interface NamedUser {
-  id: string;
-  login: string;
-}
-
+/** The field of a dialog or form that names a user. */
 export const userFields = (user: NamedUser, change: (user: NamedUser) => void) => html`
-  <div class="pair">
-    <void-field label="GitHub login" required>
-      <void-input data-login autocomplete="off" autocapitalize="none" spellcheck="false" .value=${user.login}
-        @void-input=${(event: Event) => { change({ ...user, login: valueOf(event).trim() }); }}></void-input>
-    </void-field>
-    <void-field label="GitHub user ID" required>
-      <void-input data-user-id inputmode="numeric" autocomplete="off" .value=${user.id}
-        @void-input=${(event: Event) => { change({ ...user, id: valueOf(event).trim() }); }}></void-input>
-      <void-field-helper>The number at api.github.com/users/&lt;login&gt;</void-field-helper>
-    </void-field>
-  </div>`;
-
-export const isNamed = ({ id, login }: NamedUser) => /^[1-9]\d{0,14}$/.test(id) && login !== "";
+  <void-field label="User ID" required>
+    <void-input data-user-id autocomplete="off" autocapitalize="none" spellcheck="false" .value=${user.id}
+      @void-input=${(event: Event) => { change({ id: valueOf(event).trim() }); }}></void-input>
+  </void-field>`;
 
 /** What the list shows of a published app or workflow. */
 export interface Published {
@@ -79,7 +66,7 @@ export interface Published {
 }
 
 interface PublishedList extends Page {
-  items: { entry: Published | undefined; ownerLogin: string; updatedAt: string }[];
+  items: { entry: Published | undefined; ownerLogin: string; ownerHandle?: string; ownerDisplayName?: string; updatedAt: string }[];
 }
 
 interface PublishedState {
@@ -105,7 +92,7 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
 
   protected abstract search(query: string): Promise<PublishedList>;
   protected state: ListState<PublishedList> & PublishedState = {
-    q: "", reason: "", user: { id: "", login: "" }, busy: false, done: "", delisted: new Set(),
+    q: "", reason: "", user: { id: "" }, busy: false, done: "", delisted: new Set(),
   };
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -130,13 +117,13 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
             ? toWireJson(DelistAppRequestSchema, create(DelistAppRequestSchema, { reason: reason.trim() }))
             : toWireJson(
                 TransferAppOwnerRequestSchema,
-                create(TransferAppOwnerRequestSchema, { githubUserId: BigInt(user.id), githubLogin: user.login }),
+                create(TransferAppOwnerRequestSchema, userFieldsOf(user)),
               );
         await run(`/api/v1/admin/${this.names.many}/${entry.id}/${kind === "delist" ? "delist" : "transfer-owner"}`, { method: "POST", json });
         this.set({
           action: undefined,
           busy: false,
-          done: kind === "delist" ? `${entry.label} is delisted.` : `${entry.label} now belongs to ${user.login}.`,
+          done: kind === "delist" ? `${entry.label} is delisted.` : `${entry.label} now belongs to ${user.login ?? user.id}.`,
           delisted: kind === "delist" ? new Set([...delisted, entry.id]) : delisted,
         });
       },
@@ -165,17 +152,17 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
   protected renderList(list: PublishedList) {
     if (list.items.length === 0) return empty(`No ${this.names.many} found`, this.state.q ? "Try other words." : "Nothing is published yet.");
     const open = (kind: "delist" | "transfer", entry: Published) => () => {
-      this.set({ action: { kind, entry }, reason: "", user: { id: "", login: "" }, actionError: undefined });
+      this.set({ action: { kind, entry }, reason: "", user: { id: "" }, actionError: undefined });
     };
     return html`
       <void-table stack hoverable aria-label=${`Published ${this.names.many}`}>
         <table>
           <thead><tr><th data-stack="title">${this.names.one === "app" ? "App" : "Workflow"}</th><th>Owner</th><th>Category</th><th>Updated</th><th data-stack="actions">Actions</th></tr></thead>
           <tbody>
-            ${list.items.map(({ entry, ownerLogin, updatedAt }) => entry === undefined ? nothing : html`
+            ${list.items.map(({ entry, ownerLogin, ownerHandle, ownerDisplayName, updatedAt }) => entry === undefined ? nothing : html`
               <tr>
                 <td><a class="app-link" href=${`/${this.names.many}/${entry.id}`}>${this.icon(entry)}<span>${entry.label} <span class="muted">${entry.version}</span></span></a></td>
-                <td>${ownerLogin}</td>
+                <td>${ownerHandle ?? ownerDisplayName ?? ownerLogin}</td>
                 <td>${entry.category}</td>
                 <td class="nowrap">${date(updatedAt)}</td>
                 <td>

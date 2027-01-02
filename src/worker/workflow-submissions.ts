@@ -6,11 +6,12 @@ import {
   CatalogWorkflowSchema, fromWireJson, ListMyWorkflowSubmissionsResponseSchema, toWireJsonString, WorkflowPreviewSummarySchema,
   WorkflowSubmissionResponseSchema, type WorkflowSubmissionSchema,
 } from "@workfort/proto";
+import { accountColumn, githubOf, identityOf, readAccount } from "./accounts";
 import { readJson } from "./body";
 import type { ManifestError } from "./manifest";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
 import { readScan, scanColumn, type ScanRow } from "./security-records";
-import { requirePublisher, type User } from "./session";
+import { requirePublisher, requireVerified, type User } from "./session";
 import {
   ALLOWED, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
   tooManyRevisions, WORKFLOWS, type Checks,
@@ -35,8 +36,9 @@ export interface WorkflowSubmissionRow extends WorkflowRow, ScanRow {
   review_note: string | null;
   created_at: string;
   updated_at: string;
-  submitter_github_id: number;
-  submitter_github_login: string;
+  submitter_account: number;
+  /** For `readAccount`. */
+  submitter: string | null;
   bundle_sha256: string;
   /** Who may read the scan besides the admins. */
   results_owner: number;
@@ -45,7 +47,7 @@ export interface WorkflowSubmissionRow extends WorkflowRow, ScanRow {
 /** Selects submissions, as `s`, with their latest revision, as `r`. */
 export const selectWorkflowSubmissions = (env: Cloudflare.Env, columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
-    s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.bundle_sha256, r.icon_sha256, r.icon_ext,
+    s.submitter_account, ${accountColumn("s.submitter_account")} AS submitter, r.manifest_json, r.bundle_sha256, r.icon_sha256, r.icon_ext,
     r.note, ${resultsOwnerOf(WORKFLOWS)} AS results_owner, ${scanColumn("r.id", env)} AS security_scan${columns}
   FROM workflow_submissions AS s
   JOIN workflow_submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
@@ -56,7 +58,7 @@ export const BUNDLE_TEXT = ", (SELECT bundle FROM workflow_bundles WHERE sha256 
 
 
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
-  env.DB.prepare(`${selectWorkflowSubmissions(env)} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
+  env.DB.prepare(`${selectWorkflowSubmissions(env)} WHERE s.id = ? AND s.submitter_account = ?`).bind(id, user.id);
 
 export const messageResponse = <Desc extends DescMessage>(schema: Desc, message: MessageInitShape<Desc>, status = 200) =>
   new Response(messageJson(schema, message), { status, headers: { "Content-Type": JSON_TYPE } });
@@ -73,8 +75,9 @@ export async function workflowSubmission({ security_scan, ...row }: WorkflowSubm
     ...(row.review_note !== null && { reviewNote: row.review_note }),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    submitterGithubId: BigInt(row.submitter_github_id),
-    submitterGithubLogin: row.submitter_github_login,
+    submitterGithubId: githubOf(readAccount(row.submitter)).id,
+    submitterGithubLogin: githubOf(readAccount(row.submitter)).login,
+  submitterAccount: identityOf(readAccount(row.submitter)),
     ...(row.icon_sha256 !== null && { iconSha256: row.icon_sha256 }),
     ...(securityScan && { securityScan }),
   } satisfies MessageInitShape<typeof WorkflowSubmissionSchema>;
@@ -115,8 +118,8 @@ const located = (errors: readonly ManifestError[], part: string): ProblemErrorIn
 async function usableImages(env: Cloudflare.Env, user: User, id: string, wanted: readonly string[]) {
   const { results } = await env.DB.prepare(
     `SELECT sha256, ext FROM icons AS i WHERE sha256 IN (SELECT value FROM json_each(?1)) AND (
-       EXISTS (SELECT 1 FROM icon_uploads AS u WHERE u.sha256 = i.sha256 AND u.github_user_id = ?2)
-       OR EXISTS (SELECT 1 FROM workflows AS w WHERE w.id = ?3 AND (w.owner_github_id = ?2 OR ?4) AND (
+       EXISTS (SELECT 1 FROM icon_uploads AS u WHERE u.sha256 = i.sha256 AND u.account_id = ?2)
+       OR EXISTS (SELECT 1 FROM workflows AS w WHERE w.id = ?3 AND (w.owner_account = ?2 OR ?4) AND (
          w.icon_sha256 = i.sha256 OR EXISTS (
            SELECT 1 FROM workflow_pictures AS p WHERE p.revision_id = w.published_revision_id AND p.sha256 = i.sha256))))`,
   )
@@ -238,7 +241,7 @@ function insertRevision(
 
 /** POST /api/v1/workflow-submissions */
 export async function createWorkflowSubmission(request: Request, env: Cloudflare.Env): Promise<Response> {
-  const user = await requirePublisher(request, env);
+  const user = await requireVerified(request, env);
   if (user instanceof Response) return user;
   const draft = await readDraft(request, env, user);
   if (draft instanceof Response) return draft;
@@ -251,10 +254,10 @@ export async function createWorkflowSubmission(request: Request, env: Cloudflare
   const results = await env.DB.batch([
     env.DB.prepare(CHECKS).bind(...checked),
     env.DB.prepare(
-      `INSERT INTO workflow_submissions (id, workflow_id, submitter_github_id, submitter_github_login, status,
+      `INSERT INTO workflow_submissions (id, workflow_id, submitter_account, status,
          latest_revision, created_at, updated_at)
-       SELECT ?6, ?1, ?2, ?7, 'pending', 1, ?8, ?8 FROM (${CHECKS}) WHERE ${ALLOWED}`,
-    ).bind(...checked, id, user.login, now.toISOString()),
+       SELECT ?6, ?1, ?2, 'pending', 1, ?7, ?7 FROM (${CHECKS}) WHERE ${ALLOWED}`,
+    ).bind(...checked, id, now.toISOString()),
     ...insertRevision(env, draft, now.toISOString(), "s.id = ?", [id], "1"),
     selectOwn(env, id, user),
   ]);
@@ -264,10 +267,10 @@ export async function createWorkflowSubmission(request: Request, env: Cloudflare
 
 /** PUT /api/v1/workflow-submissions/{id}: adds a revision. Earlier ones are never changed. */
 export async function updateWorkflowSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
-  const user = await requirePublisher(request, env);
+  const user = await requireVerified(request, env);
   if (user instanceof Response) return user;
   const edited = await env.DB.prepare(
-    "SELECT workflow_id FROM workflow_submissions WHERE id = ? AND submitter_github_id = ?",
+    "SELECT workflow_id FROM workflow_submissions WHERE id = ? AND submitter_account = ?",
   )
     .bind(id, user.id)
     .first<string>("workflow_id");
@@ -276,11 +279,11 @@ export async function updateWorkflowSubmission(request: Request, env: Cloudflare
   if (draft instanceof Response) return draft;
 
   const now = new Date().toISOString();
-  const editable = `s.id = ? AND s.submitter_github_id = ? AND s.status = 'pending'
+  const editable = `s.id = ? AND s.submitter_account = ? AND s.status = 'pending'
     AND s.latest_revision < ${String(REVISIONS_MAX)}
     AND s.latest_revision = coalesce(?, s.latest_revision)
     AND (? OR NOT EXISTS (
-      SELECT 1 FROM workflows AS w WHERE w.id = s.workflow_id AND w.owner_github_id <> s.submitter_github_id))`;
+      SELECT 1 FROM workflows AS w WHERE w.id = s.workflow_id AND w.owner_account <> s.submitter_account))`;
   const values = [id, user.id, draft.expectedRevision, user.isAdmin ? 1 : 0];
   const results = await env.DB.batch([
     ...insertRevision(env, draft, now, editable, values, "s.latest_revision + 1"),
@@ -304,7 +307,7 @@ export async function withdrawWorkflowSubmission(request: Request, env: Cloudfla
   const [updated, current] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE workflow_submissions SET status = 'withdrawn', updated_at = ?
-       WHERE id = ? AND submitter_github_id = ? AND status = 'pending'`,
+       WHERE id = ? AND submitter_account = ? AND status = 'pending'`,
     ).bind(new Date().toISOString(), id, user.id),
     selectOwn(env, id, user),
   ]);
@@ -318,7 +321,7 @@ export async function getWorkflowSubmission(request: Request, env: Cloudflare.En
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
   const row = await env.DB.prepare(`${selectWorkflowSubmissions(env, BUNDLE_TEXT)} WHERE s.id = ?`).bind(id).first<WorkflowSubmissionRow>();
-  return row && (row.submitter_github_id === user.id || user.isAdmin)
+  return row && (row.submitter_account === user.id || user.isAdmin)
     ? workflowSubmissionResponse(request, row, user)
     : notFound();
 }
@@ -333,9 +336,9 @@ export async function listMyWorkflowSubmissions(request: Request, env: Cloudflar
     return errorResponse(400, "invalid_query", "the query parameters are not valid", { errors });
   }
   const [count, rows] = await env.DB.batch([
-    env.DB.prepare("SELECT count(*) AS total FROM workflow_submissions WHERE submitter_github_id = ?").bind(user.id),
+    env.DB.prepare("SELECT count(*) AS total FROM workflow_submissions WHERE submitter_account = ?").bind(user.id),
     env.DB.prepare(
-      `${selectWorkflowSubmissions(env)} WHERE s.submitter_github_id = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
+      `${selectWorkflowSubmissions(env)} WHERE s.submitter_account = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
     ).bind(user.id, limit, (page - 1) * limit),
   ]);
   return messageResponse(ListMyWorkflowSubmissionsResponseSchema, {

@@ -6,6 +6,7 @@ import {
   GetAdminSubmissionResponseSchema, RejectSubmissionRequestSchema, SubmissionResponseSchema,
   toWireJson, type AdminSubmissionReview, type VerificationSummary,
 } from "@workfort/proto";
+import { namedUser, userId, userName } from "../lib/account";
 import { call } from "../lib/api";
 import { approvalJson, DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffApps, type DiffRow } from "../lib/diff";
@@ -58,7 +59,7 @@ export class ReviewPage extends DecisionView<State> {
 
   protected get decided() {
     const { submission } = this.state.review ?? {};
-    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin, status: submission.status };
+    return submission && { revision: submission.revision, user: namedUser(submission.submitterAccount, submission.submitterGithubId, submission.submitterGithubLogin), status: submission.status };
   }
 
   protected async send(decision: Decision, revision: number, message: string, exception: string): Promise<void> {
@@ -89,8 +90,8 @@ export class ReviewPage extends DecisionView<State> {
             <div>
               <h2>${app?.label} <span class="muted">${app?.version}</span></h2>
               <p class="muted">
-                Revision <strong data-revision>${submission.revision}</strong> by ${submission.submitterGithubLogin}
-                (ID ${String(submission.submitterGithubId)}), updated ${date(submission.updatedAt, { time: true })}
+                Revision <strong data-revision>${submission.revision}</strong> by ${userName(submission.submitterAccount, submission.submitterGithubLogin)}
+                (ID ${userId(submission.submitterAccount, submission.submitterGithubId)}), updated ${date(submission.updatedAt, { time: true })}
               </p>
             </div>
             ${statusState(submission.status)}

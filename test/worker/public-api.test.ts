@@ -6,6 +6,7 @@ import worker from "../../src/worker/index";
 import { SECURITY_HEADERS } from "../../src/worker/responses";
 import { exampleManifest } from "../fixtures/example-app";
 import { parseCatalog } from "../fixtures/scope-catalog";
+import { addAccount } from "./client";
 
 const ORIGIN = "https://armory.test";
 const NOW = "2026-12-26T12:00:00Z";
@@ -46,8 +47,9 @@ interface AppOptions {
 async function addApp(name: string, options: AppOptions = {}) {
   const { status = "published", icon, ...fields } = options;
   const manifest = { ...exampleManifest(name), label: name, ...fields };
+  await addAccount(1, "octocat");
   await env.DB.prepare(
-    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+    `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
        description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
      VALUES (?, 1, 'octocat', ?, ?, ?, ?, ?, ?, ?, ?, 'rev_1', ?, ?)`,
   )
@@ -150,7 +152,7 @@ describe("GET /api/v1/apps", () => {
     await addApp("gone", { status: "delisted" });
     const all = await list("");
     expect(all).toMatchObject({ ids: ["c-app", "a-app", "b-app"], total: 3, page: 1, limit: 24 });
-    expect(all.items[0]).toMatchObject({ owner_login: "octocat", created_at: NOW, updated_at: NOW });
+    expect(all.items[0]).toMatchObject({ owner_login: "octocat", owner_handle: "octocat", created_at: NOW, updated_at: NOW });
     expect(await list("?limit=2&page=2")).toMatchObject({ ids: ["b-app"], total: 3, page: 2, limit: 2 });
     expect(await list("?page=9")).toMatchObject({ items: [], total: 3 });
   });
@@ -236,11 +238,13 @@ describe("GET /api/v1/apps/:id", () => {
   it("returns a published app, with ETag and 304", async () => {
     const manifest = await addApp("slate", { icon: "png" });
     const response = await get("/api/v1/apps/slate?x=1");
-    expect(response.headers.get("Cache-Control")).toBe(CACHED);
+    // Whoever installs it asks here whether that is paused, so no copy may be older than D1.
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({
       app: {
         app: { ...manifest, tags: [], icon_url: `${ORIGIN}/icons/${SHA}.png`, entry_digest },
         owner_login: "octocat",
+        owner_handle: "octocat",
         created_at: NOW,
         updated_at: NOW,
       },
@@ -248,8 +252,7 @@ describe("GET /api/v1/apps/:id", () => {
     const etag = response.headers.get("ETag") ?? "";
     expect((await revalidate("/api/v1/apps/slate", etag)).status).toBe(304);
 
-    await env.DB.exec("UPDATE apps SET owner_github_login = 'hubot'");
-    await caches.default.delete(`${ORIGIN}/api/v1/apps/slate`);
+    await env.DB.exec("UPDATE accounts SET github_login = 'hubot'");
     expect((await revalidate("/api/v1/apps/slate", etag)).status).toBe(200);
   });
 

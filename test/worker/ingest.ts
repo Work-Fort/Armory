@@ -66,8 +66,8 @@ export const storedManifest = ({ manifest, image }: VectorSubmission) =>
 export async function putSubmission(submission: VectorSubmission) {
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status,
-         latest_revision, created_at, updated_at) VALUES (?1, ?1, 1, 'x', ?2, ?3, ?4, ?4)
+      `INSERT INTO submissions (id, app_id, submitter_account, status,
+         latest_revision, created_at, updated_at) VALUES (?1, ?1, 1, ?2, ?3, ?4, ?4)
        ON CONFLICT (id) DO UPDATE SET status = ?2, latest_revision = ?3`,
     ).bind(submission.id, submission.status, submission.revision, NOW),
     env.DB.prepare(

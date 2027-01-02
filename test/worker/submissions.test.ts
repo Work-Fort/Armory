@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { exampleManifest } from "../fixtures/example-app";
-import { addAdmin, block, ORIGIN, send, signIn, type SendOptions } from "./client";
+import { addAdmin, block, keyOf, ORIGIN, send, signIn, subjectOf, type SendOptions } from "./client";
 
 const NOW = "2026-12-26T12:00:00.000Z";
 const SHA = "ab".repeat(32);
@@ -45,7 +45,7 @@ async function refused(response: Promise<Response>, status: number, code: string
 
 const addApp = (id: string, owner: number, status = "published", icon: string | null = null) =>
   env.DB.prepare(
-    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+    `INSERT INTO apps (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
        description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
      VALUES (?, ?, 'x', '{}', 'c', 'l', 't', 'd', ?, 'png', ?, 'rev_0', ?, ?)`,
   )
@@ -122,6 +122,7 @@ describe("POST /api/v1/submissions", () => {
       icon_sha256: SHA,
       submitter_github_id: "1",
       submitter_github_login: "octocat",
+      submitter_account: { key: keyOf(1), handle: "octocat" },
       created_at: expect.stringMatching(/Z$/) as string,
       updated_at: expect.stringMatching(/Z$/) as string,
       verifications: [],
@@ -166,7 +167,7 @@ describe("POST /api/v1/submissions", () => {
     const token = await signIn(1);
     const problem = await refused(create(token, manifest("scope")), 422, "invalid_manifest");
     expect(problem.errors?.[0]?.location).toBe("body.app.name");
-    await created(create(token, manifest("scope"), {}, { bindings: { ADMIN_GITHUB_IDS: "1" } }));
+    await created(create(token, manifest("scope"), {}, { bindings: { ADMIN_SUBJECTS: subjectOf(1) } }));
   });
 
   it("accepts only icons of the publisher or of the app", async () => {
@@ -214,7 +215,7 @@ describe("POST /api/v1/submissions", () => {
     const loser = await created(create(second));
 
     // The first one is approved. The other's old submission can't block the owner.
-    await env.DB.exec("UPDATE submissions SET status = 'approved' WHERE submitter_github_id = 1");
+    await env.DB.exec("UPDATE submissions SET status = 'approved' WHERE submitter_account = 1");
     await addApp("slate", 1);
     await refused(edit(second, loser.id, manifest()), 403, "not_owner");
     await created(create(first, manifest("slate", "0.2.0")));

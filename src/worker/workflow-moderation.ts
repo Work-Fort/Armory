@@ -3,8 +3,9 @@
 // does for apps. The search index follows workflows through its triggers.
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { ListWorkflowReviewsResponseSchema, WorkflowReviewResponseSchema, type WorkflowReviewSchema } from "@workfort/proto";
+import { followAdvisories } from "./advisories";
 import { AUDITED, audited } from "./audit";
-import { namedUser } from "./auth";
+import { accountDetails, detailsOf, namedUser, refuseUnlinked, USER_FIELDS } from "./accounts";
 import { Fields, REASON } from "./body";
 import { bumpCatalog } from "./moderation";
 import { errorResponse, notFound } from "./responses";
@@ -111,8 +112,7 @@ const selectDecided = (env: Cloudflare.Env) => selectWorkflowSubmissions(
 const pendingIds = (condition: string) => pendingIdsOf(WORKFLOWS, condition);
 
 /** More of an audit entry about the submission `s`. */
-const SUBMITTED = `'workflow_id', s.workflow_id, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
-  'submitter_github_login', s.submitter_github_login, 'bundle_sha256', (
+const SUBMITTED = `'workflow_id', s.workflow_id, ${accountDetails("submitter", "s.submitter_account")}, 'bundle_sha256', (
     SELECT bundle_sha256 FROM workflow_submission_revisions
     WHERE submission_id = s.id AND revision_number = s.latest_revision)`;
 
@@ -133,21 +133,21 @@ export const publishWorkflow = (
   auditId: string,
 ): D1PreparedStatement[] => [
   env.DB.prepare(
-    `UPDATE workflow_submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE workflow_submissions SET status = 'approved', reviewed_by_account = ?, reviewed_at = ?,
        review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
   ).bind(reviewer, now, note, now, id, auditId),
   // An older one, such as an admin's, could bring an old version back.
   env.DB.prepare(
-    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
        review_note = 'Another submission for this workflow was approved.', updated_at = ?
      WHERE workflow_id = (SELECT workflow_id FROM workflow_submissions WHERE id = ?) AND status = 'pending'
        AND ${AUDITED}`,
   ).bind(reviewer, now, now, id, auditId),
   // An update keeps the owner, whoever submitted it.
   env.DB.prepare(
-    `INSERT INTO workflows (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+    `INSERT INTO workflows (id, owner_account, owner_github_login, manifest_json, category, label, tagline,
        description, icon_sha256, icon_ext, bundle_sha256, status, published_revision_id, created_at, updated_at)
-     SELECT s.workflow_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
+     SELECT s.workflow_id, s.submitter_account, '', r.manifest_json,
        r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
        r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, r.bundle_sha256, 'published', r.id, ?, ?
      FROM workflow_submissions AS s JOIN workflow_submission_revisions AS r ON r.submission_id = s.id
@@ -169,7 +169,7 @@ export const closeWorkflow = (
   auditId: string,
 ): D1PreparedStatement[] => [
   env.DB.prepare(
-    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
        review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
   ).bind(reviewer, now, reason, now, id, auditId),
 ];
@@ -210,6 +210,7 @@ export async function approveWorkflow(request: Request, env: Cloudflare.Env, adm
     select,
   );
   const waived = !done && waiver !== undefined && (await waivePublished(env, WORKFLOWS, admin, now, { id, revision, reason: waiver }));
+  if (done || waived) await followAdvisories(env, WORKFLOWS, id);
   return (done || waived) && row
     ? workflowSubmissionResponse(request, row, admin)
     : (gate.refusal(row) ?? refused(row, revision));
@@ -270,7 +271,7 @@ export async function delistWorkflow(request: Request, env: Cloudflare.Env, admi
         `UPDATE workflows SET status = 'delisted', delist_reason = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
       ).bind(reason, now, id, auditId),
       env.DB.prepare(
-        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
            review_note = 'The workflow was delisted.', updated_at = ?
          WHERE workflow_id = ? AND status = 'pending' AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, auditId),
@@ -284,10 +285,12 @@ export async function delistWorkflow(request: Request, env: Cloudflare.Env, admi
 
 /** POST /api/v1/admin/workflows/{id}/transfer-owner. Not in catalog.json, so its version stays. */
 export async function transferWorkflow(request: Request, env: Cloudflare.Env, admin: User, id: string): Promise<Response> {
-  const fields = await Fields.read(request, ["github_user_id", "github_login"]);
+  const fields = await Fields.read(request, USER_FIELDS);
   if (fields instanceof Response) return fields;
   const owner = await namedUser(env, fields);
   if (owner instanceof Response) return owner;
+  const unlinked = refuseUnlinked(owner);
+  if (unlinked) return unlinked;
 
   const now = new Date().toISOString();
   const { done, row } = await audited(
@@ -296,31 +299,30 @@ export async function transferWorkflow(request: Request, env: Cloudflare.Env, ad
       action: "transfer_owner",
       targetType: "workflow",
       targetId: id,
-      details: { to_github_id: String(owner.id), to_github_login: owner.login },
-      storedDetails: `json_object('from_github_id', CAST(w.owner_github_id AS TEXT),
-        'from_github_login', w.owner_github_login,
-        'rejected_submissions', ${pendingIds("p.workflow_id = w.id AND p.submitter_github_id = w.owner_github_id")})`,
-      when: `FROM workflows AS w WHERE w.id = ? AND w.owner_github_id <> ?
-        AND NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE github_user_id = ?)`,
+      details: detailsOf("to", owner),
+      storedDetails: `json_object(${accountDetails("from", "w.owner_account")},
+        'rejected_submissions', ${pendingIds("p.workflow_id = w.id AND p.submitter_account = w.owner_account")})`,
+      when: `FROM workflows AS w WHERE w.id = ? AND w.owner_account <> ?
+        AND NOT EXISTS (SELECT 1 FROM blocked_publishers WHERE account_id = ?)`,
       values: [id, owner.id, owner.id],
     },
     (auditId) => [
       // Before the change of the owner, because it reads the old one.
       env.DB.prepare(
-        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_account = ?, reviewed_at = ?,
            review_note = 'The workflow was transferred to another owner.', updated_at = ?
          WHERE workflow_id = ? AND status = 'pending'
-           AND submitter_github_id = (SELECT owner_github_id FROM workflows WHERE id = ?) AND ${AUDITED}`,
+           AND submitter_account = (SELECT owner_account FROM workflows WHERE id = ?) AND ${AUDITED}`,
       ).bind(admin.id, now, now, id, id, auditId),
       env.DB.prepare(
-        `UPDATE workflows SET owner_github_id = ?, owner_github_login = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(owner.id, owner.login, id, auditId),
+        `UPDATE workflows SET owner_account = ? WHERE id = ? AND ${AUDITED}`,
+      ).bind(owner.id, id, auditId),
     ],
-    env.DB.prepare("SELECT owner_github_id FROM workflows WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT owner_account FROM workflows WHERE id = ?").bind(id),
   );
   if (done) return new Response(null, { status: 204 });
   if (!row) return notFound();
-  return (row as { owner_github_id: number }).owner_github_id === owner.id
+  return (row as { owner_account: number }).owner_account === owner.id
     ? errorResponse(409, "already_owner", "the workflow already belongs to this user")
     : errorResponse(409, "blocked", "this user is blocked");
 }

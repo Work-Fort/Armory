@@ -11,7 +11,7 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 # Without this list, opening one of these paths in a browser would get the SPA's
 # index.html and never reach the Worker. Keep it in step with src/worker/index.ts.
-run_worker_first = ["/health", "/catalog.json", "/api/*", "/auth/*", "/icons/*", "/workflows/sha256/*"]
+run_worker_first = ["/health", "/catalog.json", "/advisories.json", "/api/*", "/auth/*", "/icons/*", "/workflows/sha256/*"]
 
 [[d1_databases]]
 binding = "DB"
@@ -27,7 +27,8 @@ bucket_name = "armory-artifacts-dev"
 # Every hour, deletes unused icons (src/worker/icons.ts), unused bundles of workflows
 # (src/worker/workflow-submissions.ts), the manifests of delisted
 # releases that could not be deleted at once, and the artifacts that only releases
-# have that were superseded or delisted 30 days ago (src/worker/release-artifacts.ts).
+# have that were superseded or delisted 30 days ago (src/worker/release-artifacts.ts). It also
+# brings the advisories up to date (src/worker/advisories.ts) and sends the mail that waits.
 [triggers]
 crons = ["17 * * * *"]
 
@@ -62,7 +63,7 @@ name = "SEARCH_RATE_LIMITER"
 namespace_id = "1001" # any number that no other limiter of the account uses
 simple = { limit = 120, period = 60 }
 
-# Flood guard on /auth/github and its callback, so one sign-in counts twice.
+# Flood guard on /auth/login and its callback, so one sign-in counts twice.
 [[env.production.ratelimits]]
 name = "SIGN_IN_RATE_LIMITER"
 namespace_id = "1002"

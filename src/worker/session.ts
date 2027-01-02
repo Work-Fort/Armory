@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-import { GITHUB_ID } from "./body";
+import { accountColumn, readAccount, type Account } from "./accounts";
 import { errorResponse } from "./responses";
 import { sha256Hex } from "./wire";
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_COOKIE = "armory_session";
 
-export interface User {
-  id: number;
-  login: string;
+/** A signed-in user, whose issuer and subject are always known. */
+export interface User extends Account {
   isAdmin: boolean;
   isBlocked: boolean;
+  /** Whether the issuer said at the last sign-in that the user's address is verified. Publishing needs it. */
+  hasVerifiedEmail: boolean;
 }
 
 /** 32 random bytes as base64url, without padding. */
@@ -56,7 +57,7 @@ async function sessionHash(request: Request): Promise<string | undefined> {
 export async function startSession(
   request: Request,
   env: Cloudflare.Env,
-  user: { id: number; login: string },
+  account: Pick<Account, "id">,
 ): Promise<string> {
   const token = randomToken();
   const now = new Date();
@@ -67,9 +68,8 @@ export async function startSession(
       now.toISOString(),
     ),
     env.DB.prepare(
-      `INSERT INTO sessions (token_hash, github_user_id, github_login, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).bind(await sha256Hex(token), user.id, user.login, now.toISOString(), expires.toISOString()),
+      "INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    ).bind(await sha256Hex(token), account.id, now.toISOString(), expires.toISOString()),
   ]);
   return setCookie(request, SESSION_COOKIE, token, SESSION_SECONDS);
 }
@@ -83,44 +83,70 @@ export async function endSession(request: Request, env: Cloudflare.Env): Promise
   return setCookie(request, SESSION_COOKIE, "", 0);
 }
 
-/** The admins from the configuration. Further ones are in the table admins. */
-export function bootstrapAdmins(env: Cloudflare.Env): number[] {
-  const ids = (env.ADMIN_GITHUB_IDS ?? "").split(",").map((id) => id.trim());
-  return [...new Set(ids.filter((id) => GITHUB_ID.test(id)).map(Number))];
+/** The admins from the configuration, each as [issuer, subject]. Further ones are in the table admins. */
+export function bootstrapAdmins(env: Cloudflare.Env): [issuer: string, subject: string][] {
+  const issuer = env.OIDC_ISSUER;
+  if (!issuer) return [];
+  const subjects = (env.ADMIN_SUBJECTS ?? "").split(",").map((subject) => subject.trim()).filter((subject) => subject !== "");
+  return [...new Set(subjects)].map((subject) => [issuer, subject]);
 }
 
-/** The signed-in user. Admin rights and blocks are read every time, never kept in the session. */
+export const isBootstrapAdmin = (env: Cloudflare.Env, { issuer, subject }: Pick<Account, "issuer" | "subject">) =>
+  bootstrapAdmins(env).some(([own, admin]) => own === issuer && admin === subject);
+
+/** The accounts of the configured admins, as SQL. `json` is the parameter with `bootstrapAdmins` as JSON. */
+export const configuredAdmins = (json: string) => `(
+  SELECT ca.id FROM json_each(${json}) AS j JOIN accounts AS ca ON ca.issuer = j.value ->> 0 AND ca.subject = j.value ->> 1)`;
+
+/**
+ * The signed-in user. Admin rights and blocks are read every time, never kept in the session. A
+ * session ends with the configuration of its issuer: nobody else may vouch for a user.
+ */
 export async function currentUser(request: Request, env: Cloudflare.Env): Promise<User | undefined> {
   const hash = await sessionHash(request);
-  if (hash === undefined) return undefined;
+  if (hash === undefined || !env.OIDC_ISSUER) return undefined;
   const row = await env.DB.prepare(
-    `SELECT github_user_id AS id, github_login AS login,
-       EXISTS (SELECT 1 FROM admins WHERE admins.github_user_id = sessions.github_user_id) AS admin,
-       EXISTS (SELECT 1 FROM blocked_publishers AS b WHERE b.github_user_id = sessions.github_user_id) AS blocked
-     FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+    `SELECT ${accountColumn("a.id")} AS account, a.verified_email IS NOT NULL AS verified,
+       EXISTS (SELECT 1 FROM admins WHERE admins.account_id = a.id) AS admin,
+       EXISTS (SELECT 1 FROM blocked_publishers AS b WHERE b.account_id = a.id) AS blocked
+     FROM sessions AS s JOIN accounts AS a ON a.id = s.account_id
+     WHERE s.token_hash = ? AND s.expires_at > ? AND a.issuer = ?`,
   )
-    .bind(hash, new Date().toISOString())
-    .first<{ id: number; login: string; admin: number; blocked: number }>();
-  if (!row) return undefined;
+    .bind(hash, new Date().toISOString(), env.OIDC_ISSUER)
+    .first<{ account: string; verified: number; admin: number; blocked: number }>();
+  const account = row && readAccount(row.account);
+  if (!account) return undefined;
   return {
-    id: row.id,
-    login: row.login,
-    isAdmin: row.admin === 1 || bootstrapAdmins(env).includes(row.id),
+    ...account,
+    isAdmin: row.admin === 1 || isBootstrapAdmin(env, account),
     isBlocked: row.blocked === 1,
+    hasVerifiedEmail: row.verified === 1,
   };
 }
 
-/** The signed-in user if they may publish, or the response that refuses the request. */
+/** The signed-in user, or the response that refuses the request. */
+export const requireUser = async (request: Request, env: Cloudflare.Env): Promise<User | Response> =>
+  (await currentUser(request, env)) ?? errorResponse(401, "unauthenticated", "sign in first");
+
+/** The signed-in user if they aren't blocked, or the response that refuses the request. To publish, see `requireVerified`. */
 export async function requirePublisher(request: Request, env: Cloudflare.Env): Promise<User | Response> {
-  const user = await currentUser(request, env);
-  if (!user) return errorResponse(401, "unauthenticated", "sign in first");
+  const user = await requireUser(request, env);
+  if (user instanceof Response) return user;
   if (user.isBlocked) return errorResponse(403, "blocked", "this account may not publish apps");
   return user;
 }
 
+/** The signed-in user if they may upload, submit and edit, which needs a verified address. */
+export async function requireVerified(request: Request, env: Cloudflare.Env): Promise<User | Response> {
+  const user = await requirePublisher(request, env);
+  return user instanceof Response || user.hasVerifiedEmail
+    ? user
+    : errorResponse(403, "email_unverified", "verify the email address of this account first, and then sign in again");
+}
+
 /** The signed-in user if they are an admin, or the response that refuses the request. */
 export async function requireAdmin(request: Request, env: Cloudflare.Env): Promise<User | Response> {
-  const user = await currentUser(request, env);
-  if (!user) return errorResponse(401, "unauthenticated", "sign in first");
+  const user = await requireUser(request, env);
+  if (user instanceof Response) return user;
   return user.isAdmin ? user : errorResponse(403, "not_admin", "only admins may do this");
 }

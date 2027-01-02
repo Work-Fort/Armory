@@ -114,6 +114,7 @@ function scopeChecks({ verification }: CatalogApp) {
 function facts(app: CatalogApp, detail: AppDetail) {
   const [tags = []] = orderTags([app]);
   const { author, container } = app;
+  const publisher = detail.ownerHandle ?? detail.ownerDisplayName ?? (detail.ownerLogin && `${detail.ownerLogin} on GitHub`);
   const fact = (name: string, value: unknown) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
   /** For a value that is too long to be beside its label. */
   const longFact = (name: string, value: unknown) => html`<div class="long-fact"><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -133,7 +134,7 @@ function facts(app: CatalogApp, detail: AppDetail) {
                 </span>`)
               : nothing}
             ${fact("Tags", html`<span class="pills tags">${tags.map(tagBadge)}</span>`)}
-            ${fact("Published by", `${detail.ownerLogin} on GitHub`)}
+            ${publisher ? fact("Published by", publisher) : nothing}
             ${fact("Platforms", container?.platforms.join(", "))}
             ${longFact("WorkFort checks", scopeChecks(app))}
             ${app.minScopeVersion

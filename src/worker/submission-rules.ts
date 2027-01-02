@@ -2,7 +2,7 @@
 // The rules that submissions of apps and of workflows share. The limits count each kind on its own.
 import { textProblem } from "./manifest";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
-import { bootstrapAdmins, type User } from "./session";
+import { bootstrapAdmins, configuredAdmins, type User } from "./session";
 
 const NOTE_MAX = 1000;
 const PENDING_MAX = 5;
@@ -67,19 +67,19 @@ export function readExtras(input: Record<string, unknown>, errors: ProblemErrorI
  */
 export const checksOf = ({ submissions, entries, key }: Kind) => `
   SELECT
-    NOT ?3 AND EXISTS (SELECT 1 FROM ${entries} WHERE id = ?1 AND owner_github_id <> ?2) AS not_owner,
+    NOT ?3 AND EXISTS (SELECT 1 FROM ${entries} WHERE id = ?1 AND owner_account <> ?2) AS not_owner,
     (SELECT id FROM ${submissions}
-      WHERE ${key} = ?1 AND submitter_github_id = ?2 AND status = 'pending') AS own_pending,
+      WHERE ${key} = ?1 AND submitter_account = ?2 AND status = 'pending') AS own_pending,
     EXISTS (SELECT 1 FROM ${submissions} AS s JOIN ${entries} AS a ON a.id = s.${key}
       WHERE s.${key} = ?1 AND s.status = 'pending'
-        AND s.submitter_github_id NOT IN (SELECT github_user_id FROM blocked_publishers)
-        AND (s.submitter_github_id = a.owner_github_id
-        OR s.submitter_github_id IN (SELECT github_user_id FROM admins)
-        OR s.submitter_github_id IN (SELECT value FROM json_each(?4)))) AS other_pending,
+        AND s.submitter_account NOT IN (SELECT account_id FROM blocked_publishers)
+        AND (s.submitter_account = a.owner_account
+        OR s.submitter_account IN (SELECT account_id FROM admins)
+        OR s.submitter_account IN ${configuredAdmins("?4")})) AS other_pending,
     (SELECT count(*) FROM ${submissions}
-      WHERE submitter_github_id = ?2 AND status = 'pending') AS pending,
+      WHERE submitter_account = ?2 AND status = 'pending') AS pending,
     (SELECT count(*) FROM ${submissions}
-      WHERE submitter_github_id = ?2 AND created_at >= ?5) AS recent`;
+      WHERE submitter_account = ?2 AND created_at >= ?5) AS recent`;
 
 /** The values of `checksOf`, in their order. */
 export const checkValues = (env: Cloudflare.Env, user: User, id: string, now: Date) => [
@@ -123,12 +123,12 @@ export function refusal(checks: Checks, kind: Kind): Response {
 }
 
 /** For the submissions `s` of any kind. */
-export const BLOCKED = "s.submitter_github_id IN (SELECT github_user_id FROM blocked_publishers)";
+export const BLOCKED = "s.submitter_account IN (SELECT account_id FROM blocked_publishers)";
 /** Its parameter is the configured admins as JSON. */
 export const notOwnerOf = ({ entries, key }: Kind) => `(EXISTS (
-    SELECT 1 FROM ${entries} AS e WHERE e.id = s.${key} AND e.owner_github_id <> s.submitter_github_id)
-  AND s.submitter_github_id NOT IN (SELECT github_user_id FROM admins)
-  AND s.submitter_github_id NOT IN (SELECT value FROM json_each(?)))`;
+    SELECT 1 FROM ${entries} AS e WHERE e.id = s.${key} AND e.owner_account <> s.submitter_account)
+  AND s.submitter_account NOT IN (SELECT account_id FROM admins)
+  AND s.submitter_account NOT IN ${configuredAdmins("?")})`;
 
 /** The IDs of the pending submissions `p` that a condition finds, as SQL for a JSON list. */
 export const pendingIdsOf = ({ submissions }: Kind, condition: string) =>

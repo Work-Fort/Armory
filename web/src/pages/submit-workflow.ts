@@ -149,7 +149,7 @@ export class SubmitWorkflowPage extends View<State> {
 
   protected override render() {
     const { draft, editing, loadError } = this.state;
-    const gate = publisherGate("Publishers sign in with GitHub, so that every workflow has an owner.");
+    const gate = publisherGate("Publishers sign in, so that every workflow has an owner.");
     return html`
       <void-page width="column">
         <void-page-head>

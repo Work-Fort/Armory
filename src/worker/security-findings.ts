@@ -73,3 +73,13 @@ export function rejectionNote(findings: readonly SecurityScanFinding[]): string 
     }),
   ].join("\n\n");
 }
+
+const SUMMARY_MAX = 500;
+
+export type AdvisoryFinding = Pick<SecurityScanFinding, "summary"> & { remediation?: string | null | undefined };
+
+/** What an advisory says: what is wrong and what can be done. Both texts were checked for secrets when the report came in. */
+export function advisorySummary({ summary, remediation }: AdvisoryFinding): string {
+  const both = remediation ? `${summary}${/[.!?]$/.test(summary) ? "" : "."} ${remediation}` : summary;
+  return Array.from(both).length <= SUMMARY_MAX ? both : summary;
+}

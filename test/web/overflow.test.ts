@@ -105,7 +105,7 @@ it("primary_nav_overflow_menu_keeps_header_within_four_controls_and_reaches_sign
 
   refuse = false;
   signOut.click();
-  await vi.waitFor(() => { expect(bar.textContent).toContain("Sign in with GitHub"); });
+  await vi.waitFor(() => { expect(bar.textContent).toContain("Sign in"); });
   expect(logouts()).toBe(2);
   expect(bar.querySelector("void-dropdown-menu")).toBeNull();
   expect(inline(bar).filter((element) => !element.querySelector("a")).length).toBeLessThanOrEqual(4);

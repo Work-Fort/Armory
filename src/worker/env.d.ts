@@ -13,11 +13,21 @@ declare namespace Cloudflare {
     SEARCH_RATE_LIMITER?: RateLimit;
     /** Flood guard on sign-in. Only bound in production. */
     SIGN_IN_RATE_LIMITER?: RateLimit;
-    /** The GitHub OAuth app. Without both, sign-in answers 503. */
-    GITHUB_CLIENT_ID?: string;
-    GITHUB_CLIENT_SECRET?: string;
-    /** Numeric GitHub user IDs of the first admins, separated by commas. */
-    ADMIN_GITHUB_IDS?: string;
+    /** The OpenID Connect issuer whose accounts sign in, exactly as in its "iss" claim. Accounts of any other don't count. */
+    OIDC_ISSUER?: string;
+    /** Armory's client at the issuer. Without all three, sign-in answers 503. */
+    OIDC_CLIENT_ID?: string;
+    /** Secret. */
+    OIDC_CLIENT_SECRET?: string;
+    /** Subjects at OIDC_ISSUER of the first admins, separated by commas. */
+    ADMIN_SUBJECTS?: string;
+    /**
+     * Which accounts belong to users from before accounts: <GitHub user ID>=<subject>, separated by
+     * commas. Only for pairs that the operator verified: the account gets what that user owned.
+     */
+    LEGACY_GITHUB_LINKS?: string;
+    /** Secret. How to send mail: see src/worker/mail.ts. Without it, none is sent and advisories wait. */
+    EMAIL_CONFIG_JSON?: string;
     /** Bearer tokens that may hand in verifications, separated by commas. Without one, all are refused. */
     VERIFICATION_INGEST_TOKENS?: string;
     /** More trusted verifier suites: a JSON array of MicrofrontendVerificationSuite. */

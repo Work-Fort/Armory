@@ -11,7 +11,7 @@ export interface Warning {
 export interface Reviewed {
   app: CatalogApp;
   iconSha256: string | null;
-  submitterLogin: string;
+  submitter: { githubLogin: string | null; handle: string | null; subject: string | null } | undefined;
   /** The app as it is published now. */
   published?: { app: CatalogApp; iconSha256: string | null } | undefined;
   /** Set if the app exists, but is delisted. */
@@ -72,7 +72,7 @@ function verificationWarnings({ app, verifications, comparisons }: Reviewed): Wa
 }
 
 export function reviewWarnings(reviewed: Reviewed): Warning[] {
-  const { app, iconSha256, submitterLogin, published, delisted } = reviewed;
+  const { app, iconSha256, submitter, published, delisted } = reviewed;
   const warnings: Warning[] = [];
   const warn = (code: string, message: string) => {
     warnings.push({ code, message });
@@ -83,7 +83,10 @@ export function reviewWarnings(reviewed: Reviewed): Warning[] {
     warn("previously_delisted", `This app was delisted: ${delisted.reason ?? "no reason was recorded"}`);
   }
   const owner = imageOwner(image);
-  if (owner?.toLowerCase() !== submitterLogin.toLowerCase()) {
+  // Only a verified login says something about the owner. Anybody can choose a handle.
+  const login = submitter?.githubLogin?.toLowerCase();
+  const submitterLogin = submitter?.githubLogin ?? submitter?.handle ?? submitter?.subject ?? "unknown";
+  if (login === undefined || owner?.toLowerCase() !== login) {
     warn(
       "registry_owner_mismatch",
       owner === undefined

@@ -85,6 +85,17 @@ async function hmac(key: string | ArrayBuffer, text: string): Promise<ArrayBuffe
 const hex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+/** A time in the form of the signature, like 20130524T000000Z. */
+export const amzTime = (date: Date) => `${date.toISOString().slice(0, 19).replace(/[:-]/g, "")}Z`;
+
+/** The signature of a canonical request, in AWS Signature Version 4. */
+export async function signatureOf(secretAccessKey: string, scope: string, time: string, canonical: string): Promise<string> {
+  const toSign = ["AWS4-HMAC-SHA256", time, scope, await sha256Hex(canonical)].join("\n");
+  let signingKey: string | ArrayBuffer = `AWS4${secretAccessKey}`;
+  for (const part of scope.split("/")) signingKey = await hmac(signingKey, part);
+  return hex(await hmac(signingKey, toSign));
+}
+
 /** What is signed, and the parts of the link. `time` is like 20130524T000000Z. */
 export function canonicalRequest(store: SigningStore, key: string, time: string) {
   const { host } = new URL(store.endpoint);
@@ -106,12 +117,9 @@ export async function signLink(store: SigningStore, key: string, now: Date): Pro
   // The signature has whole seconds, so the end is counted from those.
   const seconds = Math.floor(now.getTime() / 1000);
   const iso = (time: number) => new Date(time * 1000).toISOString().replace(".000Z", "Z");
-  const time = iso(seconds).replace(/[:-]/g, "");
+  const time = amzTime(now);
   const { path, query, scope, text } = canonicalRequest(store, key, time);
-  const toSign = ["AWS4-HMAC-SHA256", time, scope, await sha256Hex(text)].join("\n");
-  let signingKey: string | ArrayBuffer = `AWS4${store.secretAccessKey}`;
-  for (const part of scope.split("/")) signingKey = await hmac(signingKey, part);
-  const signature = hex(await hmac(signingKey, toSign));
+  const signature = await signatureOf(store.secretAccessKey, scope, time, text);
   return {
     url: `${store.endpoint}${path}?${query}&X-Amz-Signature=${signature}`,
     expiresAt: iso(seconds + LINK_SECONDS),
