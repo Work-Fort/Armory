@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The decision of an admin about one revision of a submission.
 import { html, nothing } from "lit";
-import { create, type JsonObject } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { ApproveSubmissionRequestSchema, toWireJson, type CatalogSecurityScan } from "@workfort/proto";
 import { ApiError } from "./api";
 import { canExcept, scanSection } from "./scan-review";
@@ -20,11 +20,11 @@ export interface DecisionState {
   notice?: { color: "warning" | "error" | "success"; title: string; text: string } | undefined;
 }
 
-/** An approval. Proto has no field for the reason of an exception yet, so it is added to the message. */
-export const approvalJson = (revision: number, note: string, exception: string): JsonObject => ({
-  ...(toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, { revision, ...(note ? { note } : {}) })) as JsonObject),
-  ...(exception ? { security_waiver_reason: exception } : {}),
-});
+/** The body of an approval. An empty text is left out. */
+export const approvalJson = (revision: number, note: string, exception: string) =>
+  toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, {
+    revision, ...(note && { note }), ...(exception && { securityWaiverReason: exception }),
+  }));
 
 export abstract class DecisionView<State extends DecisionState> extends View<State> {
   /** The revision on the page and its submitter, as soon as they are there. */

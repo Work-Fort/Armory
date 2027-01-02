@@ -50,6 +50,7 @@ const LABELS: [label: string, tone: string, scan: JsonObject | undefined][] = [
 ];
 
 const bothKinds = Object.entries(pages);
+const open = (kind: string, value?: JsonObject) => pages[kind]?.(value) ?? Promise.reject(new Error(kind));
 
 it.each(bothKinds.flatMap(([kind, open]) => LABELS.map(([label, tone, value]) => [kind, label, tone, value, open] as const)))(
   "%s page: %s", async (_, label, tone, value, open) => {
@@ -73,8 +74,8 @@ it.each(bothKinds)("%s page: says that adding it is paused, what was found and w
   const findings = page.querySelector("[data-findings]");
   expect(text(findings?.querySelector("h2"))).toBe("What the security check found");
   expect([...(findings?.querySelectorAll("li") ?? [])].map((item) => [item.getAttribute("data-finding"), text(item.querySelector("strong")), ...[...item.querySelectorAll("p")].map(text)])).toEqual([
-    ["serious", "Asks for passwords", "Serious. The agent is told to copy a password. (/steps/1/prompt)", "What you can do: Delete this sentence."],
-    ["small", "Starts alone", "Small. An agent starts at once."],
+    ["serious", "An agent instruction asks for passwords", "Serious. The agent is told to copy a password. (Step 2, what agents are told)", "What you can do: Delete this sentence."],
+    ["small", "An agent can start without a person", "Small. An agent starts at once."],
   ]);
 });
 
@@ -86,34 +87,68 @@ it.each(bothKinds)("%s page: says that the store made an exception, and why", as
 });
 
 it.each(bothKinds)("%s page: does not say that it is paused if it isn't, and has no alert without a problem", async (_, open) => {
-  expect(text((await open(LABELS[3]?.[2])).querySelector("[data-security-alert]"))).toBe("A serious problem was found in this version");
+  const high = await open(LABELS[3]?.[2]);
+  const alert = high.querySelector("[data-security-alert]");
+  expect(text(alert?.querySelector("void-alert-title"))).toBe("A serious problem was found in this version");
+  expect(text(alert?.querySelector("void-alert-description"))).toBe("You can still add this version. Read below what was found.");
+  expect(high.querySelector("[data-paused]")).toBeNull();
   document.body.replaceChildren();
   const page = await open(scan());
   expect(page.querySelector("[data-security-alert], [data-findings]")).toBeNull();
+});
+
+it("app page: has no way to install while that is paused, and every way with an exception or a high finding", async () => {
+  const headings = (page: Element) => [...page.querySelectorAll("armory-install h2")].map(text);
+  const page = await open("app", paused);
+  expect(headings(page)).toEqual(["Install in WorkFort"]);
+  expect(text(page.querySelector("armory-install"))).toBe("Install in WorkFort Paused until the problem is fixed.");
+  expect(page.querySelector(".prewrap")?.textContent).toBe(exampleManifest().description);
+  for (const value of [waived, LABELS[3]?.[2], undefined]) {
+    document.body.replaceChildren();
+    const other = await open("app", value);
+    expect(headings(other)).toEqual(["Install in WorkFort", "Run it on another host"]);
+    expect(other.querySelector("[data-compose]")).not.toBeNull();
+    expect(other.querySelector("[data-paused]")).toBeNull();
+  }
+});
+
+it("workflow page: keeps the box for adding it, which only says that it is paused", async () => {
+  const box = (page: Element) => text([...page.querySelectorAll("void-panel")].find((panel) => text(panel)?.startsWith("Add to your Fort")));
+  expect(box(await open("workflow", paused))).toBe("Add to your Fort Paused until the problem is fixed.");
+  for (const value of [waived, LABELS[3]?.[2], undefined]) {
+    document.body.replaceChildren();
+    expect(box(await open("workflow", value))).toBe("Add to your Fort In WorkFort, open Apps, then Workflows.");
+  }
 });
 
 const submission = (status: string) => ({
   id: "sub_1", status, revision: 2,
   submitter_github_id: "7", submitter_github_login: "me", created_at: recent, updated_at: recent,
 });
-const reviews: [tag: string, path: string, answer: (status: string) => JsonObject][] = [
-  ["armory-review", "submissions", (status) => {
-    return { review: { submission: { ...submission(status), app: exampleManifest() }, warnings: [{ code: "security_scan_failed", message: "Problem found" }] } } as unknown as JsonObject;
+const reviews: [tag: string, path: string, answer: (status: string, security_scan?: JsonObject) => JsonObject][] = [
+  ["armory-review", "submissions", (status, security_scan) => {
+    return { review: { submission: { ...submission(status), app: exampleManifest() }, warnings: [{ code: "security_scan_failed", message: "Problem found" }], security_scan } } as unknown as JsonObject;
   }],
-  ["armory-workflow-review", "workflow-submissions", (status) => {
+  ["armory-workflow-review", "workflow-submissions", (status, security_scan) => {
     const workflow = { ...exampleWorkflow(), bundle_digest: fullBundle.bundle_digest };
-    return { review: { submission: { ...submission(status), workflow }, warnings: [] }, bundle: fullBundle.canonical };
+    return { review: { submission: { ...submission(status), workflow }, warnings: [], security_scan }, bundle: fullBundle.canonical } as unknown as JsonObject;
   }],
 ];
 
 it.each(reviews)("%s: shows the scan, and sends the reason of an exception", async (tag, path, answer) => {
-  const failed = scan({ ...paused, installs_paused: true });
-  const calls = serve(({ method }) => [200, method === "GET" ? answer("pending") : { submission: (answer("pending").review as JsonObject).submission }], failed);
+  const failed = scan({ ...paused, installs_paused: true, db_version: "2027-01-02T06:40:44Z", missing_coverage: ["effects"] });
+  const calls = serve(({ method }) => [200, method === "GET" ? answer("pending", failed) : { submission: (answer("pending").review as JsonObject).submission }]);
   const page = show(tag, { submission: "sub_1" });
   const section = await find(page, "[data-scan]");
   expect(text(section.querySelector("h2"))).toBe("Security scan");
   expect(text(section.querySelector(".check"))).toBe("Problem found");
-  expect(text(section)).toContain("1.4.0");
+  const rows = [...section.querySelectorAll("dt")].map((name) => [text(name), text(name.nextElementSibling)]);
+  expect(rows.map(([name]) => name)).toEqual(["Security check", "Checked", "Scanner version", "Rules version", "Known problems as of", "Not checked"]);
+  expect([rows[2]?.[1], rows[3]?.[1], rows[5]?.[1]]).toEqual(["1.4.0", "1.0.0", "effects"]);
+  expect(rows[4]?.[1]).toMatch(/2027/);
+  expect(rows[4]?.[1]).not.toContain("T06:40");
+  // Here the exact place helps.
+  expect(text(section.querySelector("[data-location]"))).toBe("(/steps/1/prompt)");
   expect(section.querySelectorAll("[data-finding]")).toHaveLength(2);
   expect(page.querySelector("[data-changes]")).toBeNull();
   expect(section.querySelector("void-field")?.getAttribute("label")).toBe("Exception reason");
@@ -127,7 +162,7 @@ it.each(reviews)("%s: shows the scan, and sends the reason of an exception", asy
 });
 
 it.each(reviews.flatMap(([tag, path, answer]) => ["approved", "rejected"].map((status) => [tag, status, path, answer] as const)))("%s, %s: can except what is decided already, and nothing else there", async (tag, status, path, answer) => {
-  const calls = serve(({ method }) => [200, method === "GET" ? answer(status) : { submission: (answer(status).review as JsonObject).submission }], paused);
+  const calls = serve(({ method }) => [200, method === "GET" ? answer(status, paused) : { submission: (answer(status).review as JsonObject).submission }]);
   const page = show(tag, { submission: "sub_1" });
   const except = await find(page, "[data-except]");
   expect(except.hasAttribute("disabled")).toBe(true);

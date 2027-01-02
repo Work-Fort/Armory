@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The contract vectors of Work-Fort/Proto v0.214.0, copied unchanged from
+// The contract vectors of Work-Fort/Proto v0.218.0, copied unchanged from
 // contract-tests/armory_security_scan_v1.json. Their description says how to read them.
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { Change } from "./verification-vectors";

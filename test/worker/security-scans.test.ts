@@ -14,7 +14,7 @@ import { ORIGIN, send, signIn } from "./client";
 import { base64, padded, racing } from "./ingest";
 import { publicAnswers } from "./public";
 import {
-  addVerification, ago, appReport, audit, BOUND, finding, found, postScan, SCAN_TOKEN, scanBindings, SCANS, workflowReport,
+  addScan, addVerification, ago, appReport, audit, BOUND, finding, found, postScan, SCAN_TOKEN, scanBindings, SCANS, workflowReport,
 } from "./scans";
 import { admin, count, edit, post, publisher, publish, submissionOf, submit } from "./workflows";
 
@@ -238,6 +238,92 @@ describe("TestScanEvidenceBindingAndPublishRace", () => {
     expect((await statusOf(id))?.status).toBe("pending");
   });
 
+  /** What makes a scan no reason to publish, as its report and its record. */
+  const USELESS: [name: string, scan?: [change: JsonObject, row?: Record<string, string>]][] = [
+    ["missing"],
+    ["too old", [{ db_version: ago(41 * 86_400_000), scanned_at: ago(31 * 86_400_000) }]],
+    ["about another entry", [{}, { entry_digest: `sha256:${"9".repeat(64)}` }]],
+    ["unbound", [{}, { bindings_json: "[]" }]],
+    ["inconclusive", [{
+      status: "SECURITY_SCAN_STATUS_INCONCLUSIVE", completed_checks: ["secrets"],
+      missing_coverage: [{ check: "effects", reason: "MISSING_SECURITY_COVERAGE_REASON_UNAVAILABLE" }],
+    }]],
+    ["passed despite a serious finding", [{ ...found(finding("HIGH")), status: "SECURITY_SCAN_STATUS_ADVISORIES" }]],
+    ["by a policy that is not trusted", [{ policy_version: "9.0.0" }]],
+  ];
+  const kinds: [string, string, string, () => Promise<string>][] = [
+    ["app", "submissions", "apps", () => submitApp()],
+    ["workflow", "workflow-submissions", "workflows", async () => (await submissionOf(submit(), 201)).id],
+  ];
+
+  describe.each(kinds)("an admin and the scan of an %s", (_, path, table, create) => {
+    const nothing = async (id: string) => {
+      expect(await statusOf(id)).toEqual({ status: "pending", review_note: null, reviewed_by: null });
+      expect([await count(table), await count("security_waivers"), await count("audit_log"), await version()]).toEqual([0, 0, 0, 1]);
+    };
+
+    it.each(USELESS)("can't publish if it is %s, not even with an exception", async (_, scan) => {
+      const id = await create();
+      if (scan) await addScan(id, ...scan);
+      for (const more of [{}, { security_waiver_reason: "Known." }]) {
+        expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1, ...more }))).toEqual([409, "security_scan_required"]);
+      }
+      await nothing(id);
+      // A good one is all that was missing.
+      await addScan(id, { db_version: ago(3_000_000), scanned_at: ago(1000), scanner_version: "2.0.0" });
+      expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1 }))).toBe(200);
+    });
+
+    it("can't publish by an older policy than the newest", async () => {
+      const id = await create();
+      await addScan(id);
+      const answer = await send(`/api/v1/admin/${path}/${id}/approve`, {
+        method: "POST", token: admin, json: { revision: 1 }, bindings: { SECURITY_SCAN_POLICIES_JSON: morePolicies },
+      });
+      expect(await codeOf(answer)).toEqual([409, "security_scan_required"]);
+      await nothing(id);
+    });
+
+    it("can't except a failed scan that is too old or unbound", async () => {
+      const id = await create();
+      await addScan(id, { ...found(finding("CRITICAL")), db_version: ago(41 * 86_400_000), scanned_at: ago(31 * 86_400_000) });
+      const json = { revision: 1, security_waiver_reason: "Known." };
+      expect(await codeOf(post(`${path}/${id}/approve`, json))).toEqual([409, "security_scan_required"]);
+      await addScan(id, found(finding("CRITICAL")), { bindings_json: "[]" });
+      expect(await codeOf(post(`${path}/${id}/approve`, json))).toEqual([409, "security_scan_required"]);
+      await nothing(id);
+    });
+
+    it("needs the exception for a failed one, and keeps what it was for", async () => {
+      const id = await create();
+      await addScan(id, found(finding("CRITICAL")));
+      expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1, note: "Fine" }))).toEqual([409, "security_waiver_required"]);
+      await nothing(id);
+      expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1, security_waiver_reason: "Known." }))).toBe(200);
+      const scan = await env.DB.prepare("SELECT entry_digest, blocking_json AS findings_json FROM security_scan_records").first();
+      expect(await env.DB.prepare("SELECT entry_digest, findings_json FROM security_waivers").first()).toEqual(scan);
+    });
+
+    it("can't publish if the scan becomes inconclusive just before", async () => {
+      const id = await create();
+      await addScan(id);
+      let batches = 0;
+      const DB = racing(async () => {
+        if (++batches === 1) await addScan(id, { ...USELESS[4]?.[1]?.[0], db_version: ago(3_000_000), scanned_at: ago(1000) });
+      });
+      const answer = send(`/api/v1/admin/${path}/${id}/approve`, { method: "POST", token: admin, json: { revision: 1 }, bindings: { DB } });
+      expect(await codeOf(answer)).toEqual([409, "security_scan_required"]);
+      await nothing(id);
+    });
+  });
+
+  it("can't bring back a rejected app by a scan that is too old", async () => {
+    const id = await submitApp();
+    await postScan(await appReport(id, undefined, { ...found(finding("HIGH")), db_version: ago(41 * 86_400_000), scanned_at: ago(31 * 86_400_000) }));
+    expect((await statusOf(id))?.status).toBe("rejected");
+    expect(await codeOf(approveApp(id, { revision: 1, security_waiver_reason: "Known." }))).toEqual([409, "security_scan_required"]);
+  });
+
   it("decides nothing about a revision that is edited meanwhile", async () => {
     const { id } = await submissionOf(submit(), 201);
     const report = await workflowReport(id);
@@ -445,7 +531,7 @@ describe("TestRescanSupersession", () => {
 
     // The next one says the same, and an older one that arrives late says nothing.
     const now = await version();
-    await postScan({ ...bad, run_id: "again", ...found() });
+    await postScan({ ...bad, run_id: "again" });
     expect(await version()).toBe(now);
     await postScan(await appReport(id, undefined, { scanned_at: ago(3_000_000) }));
     expect((await publicScan()).security_scan).toMatchObject({ installs_paused: true });
@@ -501,6 +587,33 @@ describe("TestIsolatedScannerNoAuthority", () => {
     expect((await send(path)).status).toBe(401);
     expect((await send(path, { token: publisher })).status).toBe(403);
     expect(await (await send(path, { token: admin })).json()).toMatchObject({ status: "advisories" });
+  });
+
+  it("shows the scan in every answer about a submission to its owner and to admins, and never inside the entry", async () => {
+    const other = await signIn(50);
+    for (const [path, id, entry] of [
+      ["submissions", await submitApp(), "app"], ["workflow-submissions", (await submissionOf(submit(), 201)).id, "workflow"],
+    ] as const) {
+      type Item = JsonObject & { id: string; security_scan?: JsonObject };
+      const read = async (address: string, token: string) =>
+        (await send(address, { token })).json<{ submission: Item; items: (Item & { submission: Item })[]; review: { security_scan?: JsonObject; submission: Item } }>();
+      expect((await read(`/api/v1/${path}/${id}`, publisher)).submission).not.toHaveProperty("security_scan");
+      await addScan(id, found(finding("LOW")));
+      const wanted = { status: "advisories", findings: [{ code: "runs_as_root" }] };
+      const own = (await read(`/api/v1/${path}/${id}`, publisher)).submission;
+      expect(own).toMatchObject({ security_scan: wanted });
+      expect(own[entry]).not.toHaveProperty("security_scan");
+      expect((await read(`/api/v1/${path}/mine`, publisher)).items[0]).toMatchObject({ security_scan: wanted });
+      const { review } = await read(`/api/v1/admin/${path}/${id}`, admin);
+      expect(review).toMatchObject({ security_scan: wanted, submission: { security_scan: wanted } });
+      expect((await read(`/api/v1/admin/${path}`, admin)).items[0]).toMatchObject({ security_scan: wanted });
+      expect((await send(`/api/v1/${path}/${id}`, { token: other })).status).toBe(404);
+
+      // Who gave the entry away reads no more about it.
+      expect(await codeOf(post(`${path}/${id}/approve`, { revision: 1 }))).toBe(200);
+      await env.DB.prepare(`UPDATE ${entry}s SET owner_github_id = 50`).run();
+      expect((await read(`/api/v1/${path}/${id}`, publisher)).submission).not.toHaveProperty("security_scan");
+    }
   });
 
   it.each<[string, (app: ReturnType<typeof exampleManifest>) => object]>([

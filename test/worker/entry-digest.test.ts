@@ -7,6 +7,7 @@ import worker from "../../src/worker/index";
 import { contractEntries, goldenEntries, manifestOf } from "../fixtures/catalog-entry-vectors";
 import { exampleManifest } from "../fixtures/example-app";
 import { addAdmin, ORIGIN, send, signIn } from "./client";
+import { addScan } from "./scans";
 import { publicAnswers, publicDigests } from "./public";
 
 const { standard_app: standard, manifest_mutations: mutations, endpoint_samples: samples } = goldenEntries;
@@ -20,6 +21,7 @@ async function publish(publisher: string, admin: string, app: object) {
   const answer = await send("/api/v1/submissions", { method: "POST", token: publisher, json: { app } });
   expect(answer.status).toBe(201);
   const { submission } = await answer.json<{ submission: { id: string } }>();
+  await addScan(submission.id);
   const approval = await send(`/api/v1/admin/submissions/${submission.id}/approve`, {
     method: "POST", token: admin, json: { revision: 1 },
   });

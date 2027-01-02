@@ -7,7 +7,7 @@ import {
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
 import { tagBadge } from "../lib/overflow";
-import { checkAlert, checkFacts, checkFindings } from "../lib/security-check";
+import { checkAlert, checkFacts, checkFindings, pausedText } from "../lib/security-check";
 import { orderTags } from "../lib/tags";
 import {
   appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeState, outsideLink, valueOf, View,
@@ -202,6 +202,14 @@ export class InstallPanel extends View<InstallState> {
 
   protected override render() {
     const { app } = this;
+    // Without the files for another host too: they would be a way around the pause.
+    if (app.securityScan?.installsPaused) {
+      return html`
+        <void-section gap="stack">
+          <void-section-head><h2>Install in WorkFort</h2></void-section-head>
+          ${pausedText()}
+        </void-section>`;
+    }
     const { inputs, revealed } = this.state;
     const problems = inputProblems(app, inputs);
     const open = Object.keys(problems).length;

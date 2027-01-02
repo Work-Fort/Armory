@@ -3,7 +3,7 @@
 // more than the check did: not that something has no problems, and not that a person looked at it.
 import { html, nothing, svg } from "lit";
 import type { CatalogSecurityScan, SecurityScanFinding } from "@workfort/proto";
-import { findingText, isOutOfDate } from "../../../src/worker/security-findings";
+import { findingText, isOutOfDate, placeText } from "../../../src/worker/security-findings";
 import { date } from "./view";
 import { sign } from "./workflow-views";
 
@@ -50,9 +50,9 @@ export function checkAlert(scan: Scan) {
   if (tone === "bad") {
     return html`<void-alert color="error" data-security-alert>
       <void-alert-title>A serious problem was found in this version</void-alert-title>
-      ${scan?.installsPaused
-        ? html`<void-alert-description>Adding this version is paused until the problem is fixed.</void-alert-description>`
-        : nothing}
+      <void-alert-description>${scan?.installsPaused
+        ? "Adding this version is paused until the problem is fixed."
+        : "You can still add this version. Read below what was found."}</void-alert-description>
     </void-alert>`;
   }
   if (tone !== "caution") return nothing;
@@ -65,25 +65,33 @@ export function checkAlert(scan: Scan) {
   </void-alert>`;
 }
 
-function findingItem(finding: SecurityScanFinding) {
+/** What to show instead of how to add something, while that is paused. */
+export const pausedText = () => html`<p class="install-text" data-paused>Paused until the problem is fixed.</p>`;
+
+/** Where a finding is, in the form that a page shows. Undefined to leave it out. */
+type Place = (finding: SecurityScanFinding) => string | undefined;
+
+function findingItem(finding: SecurityScanFinding, placeOf: Place) {
   const { title, isSerious, prefix } = findingText(finding);
-  const { summary, location, remediation } = finding;
+  const { summary, remediation } = finding;
+  const place = placeOf(finding);
   return html`
     <li data-finding=${isSerious ? "serious" : "small"}>
       ${sign("warning")}
       <div>
         <strong>${title}</strong>
-        <p class="muted">${prefix} ${summary}${location === undefined ? nothing : html` <span data-location>(${location})</span>`}</p>
+        <p class="muted">${prefix} ${summary}${place === undefined ? nothing : html` <span data-location>(${place})</span>`}</p>
         ${remediation === undefined ? nothing : html`<p><span class="muted">What you can do:</span> ${remediation}</p>`}
       </div>
     </li>`;
 }
 
-export const findingList = (findings: readonly SecurityScanFinding[]) => html`<ul class="ruled">${findings.map(findingItem)}</ul>`;
+export const findingList = (findings: readonly SecurityScanFinding[], placeOf: Place) =>
+  html`<ul class="ruled">${findings.map((finding) => findingItem(finding, placeOf))}</ul>`;
 
-/** What was found, for the page of an app or a workflow. Nothing if there is nothing to list. */
-export const checkFindings = (scan: Scan) => scan && scan.findings.length > 0 ? html`
+/** What was found, for the page of an app or a workflow. Nothing if there is nothing to list. `steps` are the names of a workflow's. */
+export const checkFindings = (scan: Scan, steps: readonly string[] = []) => scan && scan.findings.length > 0 ? html`
   <void-section data-findings>
     <void-section-head><h2>What the security check found</h2></void-section-head>
-    ${findingList(scan.findings)}
+    ${findingList(scan.findings, (finding) => placeText(finding, steps))}
   </void-section>` : nothing;

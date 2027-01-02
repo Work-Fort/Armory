@@ -1213,8 +1213,9 @@ armory-workflow-queue void-segmented-control {
     gap: var(--void-space-3);
   }
 
+  /* The line under the current link is as far from its edges as the token says. */
   void-nav-bar[data-one-line] void-nav-links a {
-    padding-inline: 0;
+    --void-control-padding: 0px;
   }
 
   void-nav-bar[data-one-line] void-nav-links {

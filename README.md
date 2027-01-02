@@ -93,12 +93,12 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 |---|---|
 | `GET submissions?status=&page=&limit=` | The review queue: `pending` (default), `approved` or `rejected` |
 | `GET submissions/{id}` | One submission, with the published app and warnings |
-| `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending. After a failed security scan, an approval needs `security_waiver_reason`, or it gets a 409 `security_waiver_required`. With it, an admin can also approve what the automated review rejected, and an approval of what is already published only makes the exception |
+| `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending. An approval needs a current security scan, or it gets a 409 `security_scan_required`. If that scan failed, it also needs `security_waiver_reason`, or it gets a 409 `security_waiver_required`. With that reason, an admin can also approve what the automated review rejected, and an approval of what is already published only makes the exception |
 | `POST apps/{id}/delist` | Takes an app out of the catalog and rejects its pending submissions. Its name stays with its owner |
 | `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
 | `GET workflow-submissions`, `GET workflow-submissions/{id}`, `POST workflow-submissions/{id}/approve`, `.../reject` | The same for workflows |
 | `POST workflows/{id}/delist`, `POST workflows/{id}/transfer-owner` | The same for a published workflow |
-| `GET submissions/{id}/security-scan`, `GET workflow-submissions/{id}/security-scan` | The current security scan of the latest revision, or 404 |
+| `GET submissions/{id}/security-scan`, `GET workflow-submissions/{id}/security-scan` | The current security scan of the latest revision, or 404. It is also the `security_scan` of a submission and its review |
 | `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
 | `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
 | `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Any admin may add or remove admins, and those in `ADMIN_GITHUB_IDS` can't be removed |
@@ -118,6 +118,7 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 - **Records** in `security_scan_records` are append-only. The current one of a revision is the greatest by policy, scanner, database and scan time, never the last that arrived.
 - **The catalog** has the current scan of the published revision as `security_scan`, which is not in `entry_digest`. Without one, the entry has not been scanned. A critical finding without an exception sets `installs_paused`, writes `pause_installs` to the audit log and shows the admins a warning. Nothing is removed.
 - **Exceptions** are in `security_waivers`, which is append-only too. One counts for an exact `entry_digest` and the critical and high findings that it was made for. Its reason is public.
+- **Publishing** always needs a current scan, also when an admin approves (`scanGate` in `src/worker/security-waivers.ts`): one that finished, is about the exact `entry_digest`, has bound evidence, is by the newest trusted policy and is at most 30 days old. An exception replaces none of that. It only counts for a scan that `failed`.
 
 After each stored scan or verification, `src/worker/automated-review.ts` decides about the pending submission:
 

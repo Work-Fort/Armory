@@ -6,8 +6,8 @@
 // publishes or rejects, so nothing that changes meanwhile can slip through.
 import { AUTOMATED_REVIEW, audited, type AuditEntry } from "./audit";
 import { closeApp, PUBLISHED_APP, publishApp } from "./moderation";
-import { rejectionNote, SCAN_MAX_AGE_DAYS } from "./security-findings";
-import { currentScan, newestPolicy, readScan, scanColumn, trustedVersions } from "./security-records";
+import { rejectionNote } from "./security-findings";
+import { currentScan, isUpToDate, readScan, scanColumn, trustedVersions } from "./security-records";
 import { bootstrapAdmins } from "./session";
 import { APPS, BLOCKED, latestRevision, notOwnerOf, type Kind } from "./submission-rules";
 import { latestStable } from "./verification-records";
@@ -43,7 +43,6 @@ async function publish(env: Cloudflare.Env, kind: Kind, id: string, { revision, 
   const isApp = kind === APPS;
   const now = new Date();
   const time = now.toISOString();
-  const oldest = new Date(now.getTime() - SCAN_MAX_AGE_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const entry: AuditEntry = {
     action: "approve",
     targetType: kind.target,
@@ -52,17 +51,16 @@ async function publish(env: Cloudflare.Env, kind: Kind, id: string, { revision, 
     storedDetails: `json_object(${isApp ? PUBLISHED_APP : PUBLISHED_WORKFLOW}, 'entry_digest', v.entry_digest,
       'security_scan_id', v.id, 'security_report_digest', v.report_digest
       ${isApp ? `, 'verification_ids', json((SELECT json_group_array(l.id) FROM (${latestStable("r.id")}) AS l))` : ""})`,
-    // The policy is the newest one: an older one may not know all rules. An entry that an admin
-    // delisted comes back only by the decision of an admin.
+    // An entry that an admin delisted comes back only by the decision of an admin.
     when: `${decided(kind, env)}
       AND v.status IN ('passed', 'advisories') AND v.blocking_json = '[]'
       AND v.public_json ->> '$.severity_counts.critical' = 0
       AND v.public_json ->> '$.severity_counts.high' = 0
-      AND v.bindings_json <> '[]' AND v.policy_version = ? AND strftime('%s', v.scanned_at) >= strftime('%s', ?)
+      AND ${isUpToDate("v", env, now)}
       AND NOT ${BLOCKED} AND NOT ${notOwnerOf(kind)}
       AND NOT EXISTS (SELECT 1 FROM ${kind.entries} AS e WHERE e.id = s.${kind.key} AND e.status = 'delisted')
       AND ${isApp ? VERIFIED : `NOT ${VERSION_TAKEN}`}`,
-    values: [id, scan_id, newestPolicy(env), oldest, JSON.stringify(bootstrapAdmins(env))],
+    values: [id, scan_id, JSON.stringify(bootstrapAdmins(env))],
   };
   const change = { id, revision, reviewer: null, note: null };
   await audited(

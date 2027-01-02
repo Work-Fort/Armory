@@ -3,7 +3,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { SecurityScanSeverity, SecurityScanStatus, type SecurityScanFinding } from "@workfort/proto";
 import { describe, expect, it } from "vitest";
 import { isPrivateHost } from "../../src/worker/private-hosts";
-import { findingText, isOutOfDate, rejectionNote } from "../../src/worker/security-findings";
+import { findingText, isOutOfDate, placeText, rejectionNote } from "../../src/worker/security-findings";
 import { trustedPolicies } from "../../src/worker/security-policies";
 import { readScanReport } from "../../src/worker/security-report";
 import { secretProblem } from "../../src/worker/secrets";
@@ -79,6 +79,34 @@ it("finds secrets by their form", () => {
   for (const text of ["Keeps your API keys", "Add a bearer token in the settings", "sfk_ and flk_ are prefixes"]) {
     expect(secretProblem(text), text).toBeUndefined();
   }
+});
+
+it("names a finding by its approved title, its words or its ID", () => {
+  const titleOf = (code: string) => findingText({ code, severity: SecurityScanSeverity.LOW } as SecurityScanFinding).title;
+  expect([
+    "asks_for_passwords", "starts_alone", "runs_as_root", "old_package", "CVE-2026-1234", "GHSA-abcd-1234-wxyz", "CWE-79", "constructor", "cve_2026_1234",
+  ].map(titleOf)).toEqual([
+    "An agent instruction asks for passwords", "An agent can start without a person", "Runs as root", "Old package",
+    "CVE-2026-1234", "GHSA-abcd-1234-wxyz", "CWE-79", "Constructor", "cve_2026_1234",
+  ]);
+});
+
+it.each([
+  ["/steps/1/prompt", "It asks for a password.", "Step 2, what agents are told"],
+  ["/steps/1/timed_wake/prompt", "It asks for a password.", "Step 2, what agents are told"],
+  ["/steps/0", "It has no rule.", "Step 1"],
+  // The sentence says it already.
+  ["/steps/1/prompt", "At the step Tests, the agent is told to copy it.", undefined],
+  ["/steps/1/prompt", "In step 2, the agent is told to copy it.", undefined],
+  ["/steps/1/prompt", "At the step go live, the agent is told to copy it.", undefined],
+  // Another step.
+  ["/steps/1/prompt", "As in step 20.", "Step 2, what agents are told"],
+  // There are no words for these.
+  ["/hooks/3/text", "It asks for a password.", undefined],
+  ["/usr/lib/libssl.so.3", "It can crash.", undefined],
+  [undefined, "It can crash.", undefined],
+])("says where a finding is for everybody: %s, %s", (location, summary, expected) => {
+  expect(placeText({ location, summary } as SecurityScanFinding, ["Build", "Go live"])).toBe(expected);
 });
 
 it("says what was found in the approved words", () => {

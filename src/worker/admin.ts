@@ -4,14 +4,13 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { ListAdminsResponseSchema, ListAuditLogResponseSchema, ListBlockedPublishersResponseSchema } from "@workfort/proto";
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
-import { Fields } from "./body";
+import { Fields, REASON } from "./body";
 import { APP_NAME, APP_NAME_MAX } from "./manifest";
 import {
   approveSubmission,
   delistApp,
   listSubmissions,
   readSubmission,
-  REASON,
   rejectSubmission,
   transferApp,
 } from "./moderation";
@@ -35,7 +34,7 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     case "submissions":
       return readable((request, env) => listSubmissions(request, env, admin));
     case "workflow-submissions":
-      return readable(listWorkflowReviews);
+      return readable((request, env) => listWorkflowReviews(request, env, admin));
     case "verifications/regressions":
       return readable(listRegressions);
     case "admins":
@@ -62,7 +61,7 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
   }
   const [, workflow, verdict] = /^workflow-submissions\/([\w-]{1,64})(?:\/(approve|reject|security-scan))?$/.exec(path) ?? [];
   if (workflow !== undefined) {
-    if (verdict === undefined) return readable((request, env) => readWorkflowReview(request, env, workflow));
+    if (verdict === undefined) return readable((request, env) => readWorkflowReview(request, env, admin, workflow));
     if (verdict === "security-scan") return readable((_request, env) => readSubmissionScan(env, WORKFLOWS, workflow));
     const decide = verdict === "approve" ? approveWorkflow : rejectWorkflow;
     return { POST: (request, env) => decide(request, env, admin, workflow) };

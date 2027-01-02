@@ -7,6 +7,7 @@ import {
   type CatalogSecurityScan, type SecurityScanFinding, type SecurityScanReport,
 } from "@workfort/proto";
 import { SEMVER } from "./manifest";
+import { SCAN_MAX_AGE_DAYS } from "./security-findings";
 import { policiesForReading } from "./security-policies";
 import { compareBytes } from "./verification-records";
 import { WRITE_OPTIONS } from "./wire";
@@ -74,8 +75,19 @@ export const trustedVersions = (env: Cloudflare.Env) =>
   [...policiesForReading(env).keys()].filter((version) => SEMVER.test(version)).map((version) => `'${version}'`).join(", ");
 
 /** The newest policy that Armory trusts. */
-export const newestPolicy = (env: Cloudflare.Env) =>
+const newestPolicy = (env: Cloudflare.Env) =>
   [...policiesForReading(env).keys()].reduce((a, b) => (sortableVersion(a) > sortableVersion(b) ? a : b));
+
+/**
+ * Whether a record is good enough to decide by, as SQL: it has bound evidence, is by the newest
+ * policy, because an older one may not know all rules, and isn't too old. Both values in it are
+ * Armory's own: a checked version and a time.
+ */
+export const isUpToDate = (alias: string, env: Cloudflare.Env, now: Date) => {
+  const oldest = new Date(now.getTime() - SCAN_MAX_AGE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  return `(${alias}.bindings_json <> '[]' AND ${alias}.policy_version = '${newestPolicy(env)}'
+    AND strftime('%s', ${alias}.scanned_at) >= strftime('%s', '${oldest}'))`;
+};
 
 /** The ID of the current record of a revision, as SQL. Both parameters are SQL too. */
 export const currentScan = (revisionId: string, trusted: string, condition = "") => `(

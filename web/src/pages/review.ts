@@ -10,7 +10,6 @@ import { call } from "../lib/api";
 import { approvalJson, DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffApps, type DiffRow } from "../lib/diff";
 import "../lib/verification-dialog";
-import { loadScan } from "../lib/scan-review";
 import {
   backLink, appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState,
 } from "../lib/view";
@@ -50,11 +49,9 @@ export class ReviewPage extends DecisionView<State> {
   protected readonly load = () =>
     this.attempt(
       async () => {
-        const [{ review }, scan] = await Promise.all([
-          call(GetAdminSubmissionResponseSchema, this.path, { signal: this.signal }), loadScan(this.path, this.signal),
-        ]);
+        const { review } = await call(GetAdminSubmissionResponseSchema, this.path, { signal: this.signal });
         if (!review?.submission) throw new Error("The answer has no submission.");
-        this.set({ review, scan, error: undefined });
+        this.set({ review, scan: review.securityScan, error: undefined });
       },
       (error) => { this.set({ error }); },
     );

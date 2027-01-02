@@ -4,20 +4,16 @@
 import { GetAdminSubmissionResponseSchema, ListAdminSubmissionsResponseSchema } from "@workfort/proto";
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
-import { Fields } from "./body";
+import { Fields, REASON } from "./body";
 import { deleteDelistedManifests, supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
-import { scanColumn } from "./security-records";
-import { canReopen, currentScanWarnings, insertWaiver, needsWaiver, scanDetails, WAIVER, waivePublished, waiverRequired } from "./security-waivers";
+import { currentScanWarnings, insertWaiver, readApproval, scanDetails, scanGate, waivePublished } from "./security-waivers";
 import { bootstrapAdmins, type User } from "./session";
 import { selectSubmissions, submission, submissionResponse, type SubmissionRow } from "./submissions";
-import { APPS, BLOCKED, decisionRefusal, latestRevision, notOwnerOf, pendingIdsOf, type Decided } from "./submission-rules";
+import { APPS, BLOCKED, decisionRefusal, notOwnerOf, pendingIdsOf, type Decided } from "./submission-rules";
 import { baselinesOf, readComparisons, readSummaries } from "./verification-records";
 import { catalogApp, JSON_TYPE, messageJson, readPaging } from "./wire";
-
-/** For reasons and notes. */
-export const REASON = { max: 1000, multiline: true } as const;
 
 interface ReviewRow extends SubmissionRow {
   app_manifest_json: string | null;
@@ -27,11 +23,11 @@ interface ReviewRow extends SubmissionRow {
   delist_reason: string | null;
   /** For `readComparisons`. */
   baselines: string;
-  security_scan: string | null;
 }
 
 const selectReviews = (env: Cloudflare.Env) => selectSubmissions(
-  `, ${scanColumn(latestRevision(APPS), env)} AS security_scan, a.manifest_json AS app_manifest_json, a.icon_sha256 AS app_icon_sha256, a.icon_ext AS app_icon_ext,
+  env,
+  `, a.manifest_json AS app_manifest_json, a.icon_sha256 AS app_icon_sha256, a.icon_ext AS app_icon_ext,
      a.status AS app_status, a.delist_reason, ${baselinesOf("r.id")} AS baselines`,
   "LEFT JOIN apps AS a ON a.id = s.app_id",
 );
@@ -46,8 +42,10 @@ function review(row: ReviewRow, origin: string, admin: User) {
           origin,
         )
       : undefined;
+  const reviewed = submission(row, origin, admin);
   return {
-    submission: submission(row, origin, admin),
+    submission: reviewed,
+    securityScan: reviewed.securityScan,
     publishedApp: published,
     warnings: [...reviewWarnings({
       app: catalogApp(row, origin),
@@ -108,7 +106,7 @@ export async function readSubmission(
 }
 
 const NOT_OWNER = notOwnerOf(APPS);
-const SELECT_DECIDED = selectSubmissions(`, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner`);
+const selectDecided = (env: Cloudflare.Env) => selectSubmissions(env, `, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner`);
 const pendingIds = (condition: string) => pendingIdsOf(APPS, condition);
 
 /** Raises the catalog's version, which its ETag comes from. */
@@ -193,18 +191,16 @@ export async function approveSubmission(
   admin: User,
   id: string,
 ): Promise<Response> {
-  const fields = await Fields.read(request, ["revision", "note", "security_waiver_reason"]);
-  if (fields instanceof Response) return fields;
-  const revision = fields.positiveInteger("revision");
-  const note = fields.optionalText("note", REASON);
-  const waiver = fields.optionalText("security_waiver_reason", WAIVER);
-  const invalid = fields.refusal();
-  if (invalid) return invalid;
+  const approval = await readApproval(request);
+  if (approval instanceof Response) return approval;
+  const { revision, note, securityWaiverReason: waiver } = approval;
 
-  const now = new Date().toISOString();
+  const date = new Date();
+  const now = date.toISOString();
+  const gate = await scanGate(env, APPS, date, { id, revision, waiver });
   const configured = JSON.stringify(bootstrapAdmins(env));
   const select = env.DB.prepare(
-    `${selectSubmissions(`, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner, ${needsWaiver(APPS, env)} AS needs_waiver`)} WHERE s.id = ?`,
+    `${selectSubmissions(env, `, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner${gate.columns}`)} WHERE s.id = ?`,
   ).bind(configured, id);
   const { done, row } = await audited(
     env, admin, now,
@@ -214,9 +210,9 @@ export async function approveSubmission(
       targetId: id,
       details: { revision, note, security_waiver_reason: waiver },
       storedDetails: `json_object(${PUBLISHED_APP}, ${scanDetails(APPS, env)})`,
-      when: `FROM submissions AS s WHERE s.id = ? AND (s.status = 'pending' OR (? AND ${canReopen(APPS, env)})) AND s.latest_revision = ?
-        AND NOT ${BLOCKED} AND NOT ${NOT_OWNER} AND (? OR NOT ${needsWaiver(APPS, env)})`,
-      values: [id, waiver === undefined ? 0 : 1, revision, configured, waiver === undefined ? 0 : 1],
+      when: `FROM submissions AS s WHERE s.id = ? AND s.latest_revision = ? AND ${gate.when}
+        AND NOT ${BLOCKED} AND NOT ${NOT_OWNER}`,
+      values: [id, revision, configured],
     },
     (auditId) => [
       ...(waiver === undefined ? [] : [insertWaiver(env, APPS, now, id, waiver, auditId)]),
@@ -227,7 +223,7 @@ export async function approveSubmission(
   const waived = !done && waiver !== undefined && (await waivePublished(env, APPS, admin, now, { id, revision, reason: waiver }));
   return (done || waived) && row
     ? submissionResponse(request, row, admin)
-    : (waiverRequired(row, revision) ?? decisionRefusal(row as Decided | undefined, revision, APPS));
+    : (gate.refusal(row) ?? decisionRefusal(row as Decided | undefined, revision, APPS));
 }
 
 /** POST /api/v1/admin/submissions/{id}/reject */
@@ -258,7 +254,7 @@ export async function rejectSubmission(
       values: [id, revision],
     },
     (auditId) => closeApp(env, now, { id, reviewer: admin.id, reason }, auditId),
-    env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
+    env.DB.prepare(`${selectDecided(env)} WHERE s.id = ?`).bind("[]", id),
   );
   return done && row ? submissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, APPS);
 }

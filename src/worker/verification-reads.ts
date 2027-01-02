@@ -12,6 +12,7 @@ import { isBound, reportBindings } from "./evidence-bindings";
 import { signingStore, signLink } from "./evidence-signing";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
 import { requirePublisher, type User } from "./session";
+import { APPS, type Kind } from "./submission-rules";
 import { baselineOf, LATEST_CANDIDATES, latestFirst, readComparison, summaryJson } from "./verification-records";
 import { evidenceStores, parseReport } from "./verification-report";
 import { JSON_TYPE, messageJson, readPaging, sha256Hex } from "./wire";
@@ -20,11 +21,12 @@ const UINT32_MAX = 0xffff_ffff;
 
 /**
  * Who may read the results of the submission `s` besides the admins, as SQL. A
- * transfer of an app gives them to its new owner and takes them from the old one.
+ * transfer of an entry gives them to its new owner and takes them from the old one.
  */
-export const RESULTS_OWNER = `CASE s.status WHEN 'approved'
-  THEN coalesce((SELECT a.owner_github_id FROM apps AS a WHERE a.id = s.app_id), s.submitter_github_id)
+export const resultsOwnerOf = ({ entries, key }: Kind) => `CASE s.status WHEN 'approved'
+  THEN coalesce((SELECT a.owner_github_id FROM ${entries} AS a WHERE a.id = s.${key}), s.submitter_github_id)
   ELSE s.submitter_github_id END`;
+export const RESULTS_OWNER = resultsOwnerOf(APPS);
 
 export const mayRead = (user: User, owner: number) => user.isAdmin || user.id === owner;
 

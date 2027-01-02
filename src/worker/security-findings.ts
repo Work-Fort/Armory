@@ -19,9 +19,16 @@ export interface FindingText {
   prefix: "Serious." | "Small." | "Unknown.";
 }
 
-/** A name for programs as words, such as "runs_as_root". Any other stays, such as "CVE-2026-12345". */
+/** The approved titles of codes whose own words say too little. */
+const TITLES: Readonly<Record<string, string>> = {
+  asks_for_passwords: "An agent instruction asks for passwords",
+  starts_alone: "An agent can start without a person",
+  runs_as_root: "Runs as root",
+};
+
+/** A name for programs as words, such as "old_package". Any other stays, such as "CVE-2026-12345". */
 const wordsOf = (code: string) =>
-  /^[a-z][a-z0-9_]*$/.test(code) ? code.charAt(0).toUpperCase() + code.slice(1).replaceAll("_", " ").trimEnd() : code;
+  Object.hasOwn(TITLES, code) ? (TITLES[code] ?? code) : /^(?!(?:cve|cwe|ghsa)_)[a-z][a-z0-9_]*$/.test(code) ? code.charAt(0).toUpperCase() + code.slice(1).replaceAll("_", " ").trimEnd() : code;
 
 export function findingText({ code, component, severity }: SecurityScanFinding): FindingText {
   const isSmall = SMALL.includes(severity);
@@ -31,6 +38,21 @@ export function findingText({ code, component, severity }: SecurityScanFinding):
     isSerious: !isSmall,
     prefix: isSmall ? "Small." : isKnown ? "Serious." : "Unknown.",
   };
+}
+
+/**
+ * Where a finding in a workflow is, in words for everybody. Undefined if its summary names the
+ * step already, or if there are no words for the place: a path says nothing to most people.
+ */
+export function placeText({ location = "", summary }: SecurityScanFinding, steps: readonly string[] = []): string | undefined {
+  const [, index, rest = ""] = /^\/steps\/(\d{1,3})((?:\/.*)?)$/.exec(location) ?? [];
+  if (index === undefined) return undefined;
+  const number = String(Number(index) + 1);
+  const name = steps[Number(index)];
+  const isNamed = new RegExp(`\\bstep ${number}\\b`, "i").test(summary) || /\bstep ["“']?\p{Lu}/u.test(summary)
+    || (name !== undefined && summary.toLowerCase().includes(`step ${name.toLowerCase()}`));
+  if (isNamed) return undefined;
+  return /\/prompt$/.test(rest) ? `Step ${number}, what agents are told` : `Step ${number}`;
 }
 
 /** A note lists at most this many. */

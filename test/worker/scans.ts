@@ -2,8 +2,9 @@
 // Handing in security scans as the coordinating service does.
 import { env } from "cloudflare:workers";
 import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
-import { CatalogAppSchema, CatalogWorkflowSchema } from "@workfort/proto";
+import { CatalogAppSchema, CatalogWorkflowSchema, SecurityScanReportSchema } from "@workfort/proto";
 import { entryDigest } from "../../src/worker/entry-digest";
+import { blockingJson, precedenceOf, publicJson, statusOf } from "../../src/worker/security-records";
 import { workflowDigest } from "../../src/worker/workflow-manifest";
 import { DIGEST, exampleManifest } from "../fixtures/example-app";
 import { send, type SendOptions } from "./client";
@@ -82,6 +83,34 @@ export async function postScan(report: Report, change: object = {}, { bindings, 
     },
     ...options,
   });
+}
+
+/**
+ * Stores a scan of the latest revision, clean unless `change` says otherwise, without the
+ * automated review: an admin can then decide. Any scan that is handed in later is newer.
+ * `row` replaces columns. Does nothing if there is no such submission.
+ */
+export async function addScan(id: string, change: JsonObject = {}, row: Record<string, string> = {}): Promise<void> {
+  const found = await env.DB.prepare(
+    `SELECT 'app' AS kind, r.id, r.revision_number AS revision, r.manifest_json FROM submissions AS s
+       JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision WHERE s.id = ?1
+     UNION ALL SELECT 'workflow', r.id, r.revision_number, r.manifest_json FROM workflow_submissions AS s
+       JOIN workflow_submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision WHERE s.id = ?1`,
+  ).bind(id).first<{ kind: string; id: string; revision: number; manifest_json: string }>();
+  if (!found) return;
+  const all = { submission_revision: found.revision, db_version: ago(3 * 86_400_000), scanned_at: ago(2 * 86_400_000), ...change };
+  const json = found.kind === "app" ? await appReport(id, JSON.parse(found.manifest_json) as object, all) : await workflowReport(id, all);
+  const report = fromJson(SecurityScanReportSchema, json);
+  const columns: Record<string, string | number> = {
+    id: `scan_${crypto.randomUUID()}`, kind: found.kind, submission_id: id, submission_revision_id: found.id, revision: found.revision,
+    entry_digest: report.entryDigest, run_id: report.runId, attempt_id: "1", report_type: "x", report_digest: "x", status: statusOf(report),
+    scanner_version: report.scannerVersion, policy_version: report.policyVersion, db_version: report.dbVersion, scanned_at: report.scannedAt,
+    precedence: precedenceOf(report), public_json: publicJson(report), blocking_json: blockingJson(report),
+    bindings_json: JSON.stringify(BOUND), bindings_digest: "x", created_at: new Date().toISOString(), report_json: "{}", ...row,
+  };
+  const keys = Object.keys(columns);
+  await env.DB.prepare(`INSERT INTO security_scan_records (${keys.join()}) VALUES (${keys.map(() => "?").join()})`)
+    .bind(...Object.values(columns)).run();
 }
 
 /** What the MFE verification found for a platform of an app. */

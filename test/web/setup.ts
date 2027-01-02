@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { CatalogAppSchema, type CatalogApp } from "@workfort/proto";
 import { afterEach, vi } from "vitest";
 import { exampleManifest } from "../fixtures/example-app";
@@ -19,18 +19,14 @@ export interface Call {
   body: unknown;
 }
 
-/**
- * Replaces the server. `answer` returns the status and the JSON of each response, but for the
- * security scan of a submission: that is always `scan`, and not one of the calls.
- */
-export function serve(answer: (call: Call) => [status: number, json?: unknown], scan?: JsonObject): Call[] {
+/** Replaces the server. `answer` returns the status and the JSON of each response. */
+export function serve(answer: (call: Call) => [status: number, json?: unknown]): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
     const { body } = init;
     const call = { method: init.method ?? "GET", path, body: typeof body === "string" ? (JSON.parse(body) as unknown) : body };
-    const isScan = path.endsWith("/security-scan");
-    if (!isScan) calls.push(call);
-    const [status, json] = isScan ? (scan ? [200, scan] : [404]) : answer(call);
+    calls.push(call);
+    const [status, json] = answer(call);
     return Promise.resolve(new Response(json === undefined ? null : JSON.stringify(json), { status }));
   });
   return calls;

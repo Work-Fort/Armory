@@ -13,7 +13,6 @@ import { approvalJson, DecisionView, type Decision, type DecisionState } from ".
 import { diffJson, type DiffRow } from "../lib/diff";
 import { ListView, type ListState } from "../lib/list-view";
 import { LIMIT, PublishedView, type Published, statusControl, warningPills } from "../lib/moderation";
-import { loadScan } from "../lib/scan-review";
 import { backLink, date, empty, failure, loading, problemList, statusState } from "../lib/view";
 import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
@@ -138,10 +137,8 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
     this.attempt(
       async () => {
         const path = `${PATH}/${encodeURIComponent(this.submission)}`;
-        const [answer, scan] = await Promise.all([
-          call(WorkflowReviewResponseSchema, path, { signal: this.signal }), loadScan(path, this.signal),
-        ]);
-        this.set({ answer, scan, error: undefined });
+        const answer = await call(WorkflowReviewResponseSchema, path, { signal: this.signal });
+        this.set({ answer, scan: answer.review?.securityScan, error: undefined });
       },
       (error) => { this.set({ error }); },
     );
