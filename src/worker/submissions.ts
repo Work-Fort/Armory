@@ -8,19 +8,19 @@ import {
   toWireJsonString,
 } from "@workfort/proto";
 import { readJson } from "./body";
-import { textProblem, validateManifest } from "./manifest";
+import { validateManifest } from "./manifest";
 import { supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
-import { bootstrapAdmins, requirePublisher, type User } from "./session";
+import { requirePublisher, type User } from "./session";
+import {
+  ALLOWED, APPS, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
+  tooManyRevisions, type Checks,
+} from "./submission-rules";
 import { readSummaries, summariesOf } from "./verification-records";
 import { mayRead, RESULTS_OWNER } from "./verification-reads";
 import { catalogApp, JSON_TYPE, messageJson, readPaging, type AppRow } from "./wire";
 
-const NOTE_MAX = 1000;
-const PENDING_MAX = 5;
-const DAILY_MAX = 10;
-const REVISIONS_MAX = 20;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const CHECKS = checksOf(APPS);
 
 export interface SubmissionRow extends AppRow {
   id: string;
@@ -75,9 +75,6 @@ export function submissionResponse(request: Request, row: unknown, reader: User,
   return new Response(body, { status, headers: { "Content-Type": JSON_TYPE } });
 }
 
-export const notPending = () => errorResponse(409, "not_pending", "the submission is no longer pending");
-const notOwner = () => errorResponse(403, "not_owner", "this app belongs to another publisher");
-
 interface Draft extends AppRow {
   appId: string;
   note: string | null;
@@ -113,15 +110,7 @@ async function readDraft(
     errors.push({ location: "body.app.name", message: "must stay the same: submit another app on its own" });
   }
 
-  const note = input.note;
-  const noteProblem = note === undefined ? undefined : textProblem(note, { max: NOTE_MAX, multiline: true });
-  if (noteProblem !== undefined) errors.push({ location: "body.note", message: noteProblem });
-
-  const expected = input.expected_revision;
-  if (expected !== undefined && !(Number.isSafeInteger(expected) && (expected as number) > 0)) {
-    errors.push({ location: "body.expected_revision", message: "must be a positive integer" });
-  }
-
+  const extras = readExtras(input, errors);
   const sha256 = input.icon_sha256;
   let iconExt: string | null = null;
   if (sha256 !== undefined) {
@@ -151,63 +140,8 @@ async function readDraft(
     manifest_json: toWireJsonString(CatalogAppSchema, manifest.app),
     icon_sha256: (sha256 as string | undefined) ?? null,
     icon_ext: iconExt,
-    note: (note as string | undefined) ?? null,
-    expectedRevision: (expected as number | undefined) ?? null,
+    ...extras,
   };
-}
-
-/**
- * One row with everything that can refuse a new submission. ?1 is the app, ?2
- * the submitter, ?3 whether they are an admin, ?4 the configured admins as JSON
- * and ?5 the time a day ago.
- *
- * An app that exists may have only one pending submission, or approving an older
- * one after a newer one would bring the old version back. One from somebody who
- * can no longer submit the app doesn't count, because it can't be approved: such
- * as when they are blocked, or no longer an admin.
- */
-const CHECKS = `
-  SELECT
-    NOT ?3 AND EXISTS (SELECT 1 FROM apps WHERE id = ?1 AND owner_github_id <> ?2) AS not_owner,
-    (SELECT id FROM submissions
-      WHERE app_id = ?1 AND submitter_github_id = ?2 AND status = 'pending') AS own_pending,
-    EXISTS (SELECT 1 FROM submissions AS s JOIN apps AS a ON a.id = s.app_id
-      WHERE s.app_id = ?1 AND s.status = 'pending'
-        AND s.submitter_github_id NOT IN (SELECT github_user_id FROM blocked_publishers)
-        AND (s.submitter_github_id = a.owner_github_id
-        OR s.submitter_github_id IN (SELECT github_user_id FROM admins)
-        OR s.submitter_github_id IN (SELECT value FROM json_each(?4)))) AS app_pending,
-    (SELECT count(*) FROM submissions
-      WHERE submitter_github_id = ?2 AND status = 'pending') AS pending,
-    (SELECT count(*) FROM submissions
-      WHERE submitter_github_id = ?2 AND created_at >= ?5) AS recent`;
-
-interface Checks {
-  not_owner: number;
-  own_pending: string | null;
-  app_pending: number;
-  pending: number;
-  recent: number;
-}
-
-function refusal(checks: Checks): Response {
-  if (checks.not_owner) return notOwner();
-  if (checks.own_pending !== null) {
-    return errorResponse(
-      409, "pending_exists", `submission ${checks.own_pending} for this app is still pending: edit that one`,
-    );
-  }
-  if (checks.app_pending) {
-    return errorResponse(409, "pending_exists", "another submission for this app is still pending");
-  }
-  if (checks.pending >= PENDING_MAX) {
-    return errorResponse(
-      429, "too_many_pending", `you can have at most ${String(PENDING_MAX)} pending submissions`,
-    );
-  }
-  return errorResponse(
-    429, "daily_limit", `you can create at most ${String(DAILY_MAX)} submissions in 24 hours`,
-  );
 }
 
 /** POST /api/v1/submissions */
@@ -219,13 +153,7 @@ export async function createSubmission(request: Request, env: Cloudflare.Env): P
 
   const id = `sub_${crypto.randomUUID()}`;
   const now = new Date();
-  const checked = [
-    draft.appId,
-    user.id,
-    user.isAdmin ? 1 : 0,
-    JSON.stringify(bootstrapAdmins(env)),
-    new Date(now.getTime() - DAY_MS).toISOString(),
-  ];
+  const checked = checkValues(env, user, draft.appId, now);
   // One batch is one transaction. The insert applies the checks itself, and the
   // first statement reads the same ones to tell why it refused.
   const [checks, inserted, , created] = await env.DB.batch([
@@ -233,14 +161,12 @@ export async function createSubmission(request: Request, env: Cloudflare.Env): P
     env.DB.prepare(
       `INSERT INTO submissions (id, app_id, submitter_github_id, submitter_github_login, status,
          latest_revision, created_at, updated_at)
-       SELECT ?6, ?1, ?2, ?7, 'pending', 1, ?8, ?8 FROM (${CHECKS})
-       WHERE NOT not_owner AND own_pending IS NULL AND NOT app_pending
-         AND pending < ${String(PENDING_MAX)} AND recent < ${String(DAILY_MAX)}`,
+       SELECT ?6, ?1, ?2, ?7, 'pending', 1, ?8, ?8 FROM (${CHECKS}) WHERE ${ALLOWED}`,
     ).bind(...checked, id, user.login, now.toISOString()),
     insertRevision(env, draft, now, "s.id = ?", [id], "1"),
     selectOwn(env, id, user),
   ]);
-  if (inserted?.meta.changes !== 1) return refusal(checks?.results[0] as Checks);
+  if (inserted?.meta.changes !== 1) return refusal(checks?.results[0] as Checks, APPS);
   return submissionResponse(request, created?.results[0], user, 201);
 }
 
@@ -298,15 +224,8 @@ export async function updateSubmission(
   if (!row) return notFound();
   if (updated?.meta.changes === 1) return submissionResponse(request, row, user);
   if (row.status !== "pending") return notPending();
-  if (draft.expectedRevision !== null && draft.expectedRevision !== row.revision) {
-    return errorResponse(409, "stale_revision", `the latest revision is ${String(row.revision)}`);
-  }
-  if (row.revision >= REVISIONS_MAX) {
-    return errorResponse(
-      429, "too_many_revisions", `a submission can have at most ${String(REVISIONS_MAX)} revisions`,
-    );
-  }
-  return notOwner();
+  if (draft.expectedRevision !== null && draft.expectedRevision !== row.revision) return staleRevision(row.revision);
+  return row.revision >= REVISIONS_MAX ? tooManyRevisions() : notOwner(APPS);
 }
 
 /** POST /api/v1/submissions/{id}/withdraw */

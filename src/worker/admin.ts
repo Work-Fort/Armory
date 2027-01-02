@@ -19,6 +19,9 @@ import { errorResponse, notFound } from "./responses";
 import { bootstrapAdmins, type User } from "./session";
 import { listRegressions, listVerificationsAsAdmin } from "./verification-reads";
 import { JSON_TYPE, messageJson, readPaging } from "./wire";
+import {
+  approveWorkflow, delistWorkflow, listWorkflowReviews, readWorkflowReview, rejectWorkflow, transferWorkflow,
+} from "./workflow-moderation";
 
 type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
 
@@ -29,6 +32,8 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
   switch (path) {
     case "submissions":
       return readable((request, env) => listSubmissions(request, env, admin));
+    case "workflow-submissions":
+      return readable(listWorkflowReviews);
     case "verifications/regressions":
       return readable(listRegressions);
     case "admins":
@@ -38,9 +43,9 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     case "audit-log":
       return readable(listAuditLog);
   }
-  const [, list, user] = /^(admins|blocked-publishers)\/([1-9]\d{0,14})$/.exec(path) ?? [];
+  const [, users, user] = /^(admins|blocked-publishers)\/([1-9]\d{0,14})$/.exec(path) ?? [];
   if (user !== undefined) {
-    const remove = list === "admins" ? removeAdmin : unblockPublisher;
+    const remove = users === "admins" ? removeAdmin : unblockPublisher;
     return { DELETE: (_request, env) => remove(env, admin, Number(user)) };
   }
   const [, id, decision] = /^submissions\/([\w-]{1,64})(?:\/(approve|reject|verifications))?$/.exec(path) ?? [];
@@ -52,10 +57,17 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     const decide = decision === "approve" ? approveSubmission : rejectSubmission;
     return { POST: (request, env) => decide(request, env, admin, id) };
   }
-  const [, app, change] = /^apps\/([^/]+)\/(delist|transfer-owner)$/.exec(path) ?? [];
-  if (app !== undefined && app.length <= APP_NAME_MAX && APP_NAME.test(app)) {
-    const manage = change === "delist" ? delistApp : transferApp;
-    return { POST: (request, env) => manage(request, env, admin, app) };
+  const [, workflow, verdict] = /^workflow-submissions\/([\w-]{1,64})(?:\/(approve|reject))?$/.exec(path) ?? [];
+  if (workflow !== undefined) {
+    if (verdict === undefined) return readable((request, env) => readWorkflowReview(request, env, workflow));
+    const decide = verdict === "approve" ? approveWorkflow : rejectWorkflow;
+    return { POST: (request, env) => decide(request, env, admin, workflow) };
+  }
+  const [, list, name, change] = /^(apps|workflows)\/([^/]+)\/(delist|transfer-owner)$/.exec(path) ?? [];
+  if (name !== undefined && name.length <= APP_NAME_MAX && APP_NAME.test(name)) {
+    const [delist, transfer] = list === "apps" ? [delistApp, transferApp] : [delistWorkflow, transferWorkflow];
+    const manage = change === "delist" ? delist : transfer;
+    return { POST: (request, env) => manage(request, env, admin, name) };
   }
   return undefined;
 }

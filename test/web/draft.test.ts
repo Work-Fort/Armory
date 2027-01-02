@@ -46,6 +46,7 @@ it("finds what the server would refuse", () => {
 it("imports JSON, reports its problems and leaves out what it can't use", () => {
   const good = imported({
     ...exampleManifest(), icon_url: "https://elsewhere.example/icon.png", entry_digest: DIGEST,
+    security_scan: { status: "passed" },
     release_artifacts: { release_id: "rel_1", artifact_base_url: "https://elsewhere.example/v1" },
   });
   expect(good).toMatchObject({ label: "Example App", droppedIcon: true });

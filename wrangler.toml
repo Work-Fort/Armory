@@ -11,7 +11,7 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 # Without this list, opening one of these paths in a browser would get the SPA's
 # index.html and never reach the Worker. Keep it in step with src/worker/index.ts.
-run_worker_first = ["/health", "/catalog.json", "/api/*", "/auth/*", "/icons/*"]
+run_worker_first = ["/health", "/catalog.json", "/api/*", "/auth/*", "/icons/*", "/workflows/sha256/*"]
 
 [[d1_databases]]
 binding = "DB"
@@ -24,7 +24,8 @@ migrations_dir = "migrations"
 binding = "ARTIFACTS_BUCKET"
 bucket_name = "armory-artifacts-dev"
 
-# Every hour, deletes unused icons (src/worker/icons.ts), the manifests of delisted
+# Every hour, deletes unused icons (src/worker/icons.ts), unused bundles of workflows
+# (src/worker/workflow-submissions.ts), the manifests of delisted
 # releases that could not be deleted at once, and the artifacts that only releases
 # have that were superseded or delisted 30 days ago (src/worker/release-artifacts.ts).
 [triggers]
@@ -54,7 +55,7 @@ migrations_dir = "migrations"
 binding = "ARTIFACTS_BUCKET"
 bucket_name = "armory-artifacts"
 
-# Flood guard on GET /api/v1/apps, per client IP and Cloudflare location. Only
+# Flood guard on GET /api/v1/apps and /api/v1/workflows together, per client IP and Cloudflare location. Only
 # requests that miss the cache count.
 [[env.production.ratelimits]]
 name = "SEARCH_RATE_LIMITER"

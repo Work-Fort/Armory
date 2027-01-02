@@ -284,7 +284,8 @@ describe("GET /api/v1/me", () => {
     (await send("/api/v1/me", { token, bindings: { ADMIN_GITHUB_IDS: admins } })).json();
   const user = (is_admin: boolean, is_blocked: boolean) => ({
     authenticated: true,
-    user: { github_user_id: "7", github_login: "hubot", is_admin, is_blocked },
+    // email_verified is for accounts, which Armory does not have yet.
+    user: { github_user_id: "7", github_login: "hubot", is_admin, is_blocked, email_verified: false },
   });
 
   it("knows nobody without a valid, unexpired session", async () => {

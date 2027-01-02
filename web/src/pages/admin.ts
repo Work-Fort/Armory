@@ -4,20 +4,22 @@
 import { create } from "@bufbuild/protobuf";
 import { html, nothing, type TemplateResult } from "lit";
 import {
-  AddAdminRequestSchema, BlockPublisherRequestSchema, DelistAppRequestSchema, ListAdminsResponseSchema,
+  AddAdminRequestSchema, BlockPublisherRequestSchema, ListAdminsResponseSchema,
   ListAdminSubmissionsResponseSchema, ListAppsResponseSchema, ListAuditLogResponseSchema,
-  ListBlockedPublishersResponseSchema, ListCandidateRegressionsResponseSchema, toWireJson, TransferAppOwnerRequestSchema,
-  type AdminEntry, type AuditLogEntry, type BlockedPublisher, type CatalogApp, type ListAdminsResponse,
-  type ListAdminSubmissionsResponse, type ListAppsResponse, type ListAuditLogResponse, type ListBlockedPublishersResponse,
+  ListBlockedPublishersResponseSchema, ListCandidateRegressionsResponseSchema, toWireJson,
+  type AdminEntry, type AuditLogEntry, type BlockedPublisher, type ListAdminsResponse,
+  type ListAdminSubmissionsResponse, type ListAuditLogResponse, type ListBlockedPublishersResponse,
   type ListCandidateRegressionsResponse,
 } from "@workfort/proto";
 import { call, query, run } from "../lib/api";
-import { overflowMenu, pillRow } from "../lib/overflow";
+import { ListView, type ListState, type Page } from "../lib/list-view";
+import { isNamed, LIMIT, type NamedUser, PublishedView, statusControl, userFields, warningPills } from "../lib/moderation";
+import { overflowMenu } from "../lib/overflow";
 import { session } from "../lib/session";
-import { appIcon, comparisonBadge, date, empty, failure, loading, pager, signInButton, statusState, valueOf, View } from "../lib/view";
+import { appIcon, comparisonBadge, date, empty, failure, loading, signInButton, valueOf } from "../lib/view";
 import { shellResult } from "./review";
+import "./admin-workflows";
 
-const LIMIT = 25;
 
 /** The sections in the row. The others are in the menu at its end. */
 const SECTIONS_SHOWN = 3;
@@ -26,6 +28,8 @@ const SECTIONS = [
   ["/admin", "Submissions"],
   ["/admin/apps", "Published apps"],
   ["/admin/regressions", "Regressions"],
+  ["/admin/workflows", "Workflow submissions"],
+  ["/admin/published-workflows", "Published workflows"],
   ["/admin/admins", "Admins"],
   ["/admin/blocked", "Blocked publishers"],
   ["/admin/audit", "Audit log"],
@@ -37,8 +41,9 @@ export function adminPage(path: string): TemplateResult {
   if (!session.user?.isAdmin) {
     return html`<void-page width="column">${empty("Admins only", "This page is for WorkFort Apps admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
   }
-  const [, id] = /^\/admin\/submissions\/([\w-]+)$/.exec(path) ?? [];
-  const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === path || (href === "/admin" && id !== undefined) }));
+  const [, kind, id] = /^\/admin\/(submissions|workflows)\/([\w-]+)$/.exec(path) ?? [];
+  const current = id === undefined ? path : kind === "workflows" ? "/admin/workflows" : "/admin";
+  const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === current }));
   return html`
     <void-page width="full">
       <void-page-head>
@@ -50,7 +55,11 @@ export function adminPage(path: string): TemplateResult {
         </void-nav-links>
         ${overflowMenu("More moderation sections", sections.slice(SECTIONS_SHOWN))}
       </nav>
-      ${id !== undefined ? html`<armory-review .submission=${id}></armory-review>` : section(path)}
+      ${id === undefined
+        ? section(path)
+        : kind === "workflows"
+          ? html`<armory-workflow-review .submission=${id}></armory-workflow-review>`
+          : html`<armory-review .submission=${id}></armory-review>`}
     </void-page>`;
 }
 
@@ -62,6 +71,10 @@ function section(path: string): TemplateResult {
       return html`<armory-published></armory-published>`;
     case "/admin/regressions":
       return html`<armory-regressions></armory-regressions>`;
+    case "/admin/workflows":
+      return html`<armory-workflow-queue></armory-workflow-queue>`;
+    case "/admin/published-workflows":
+      return html`<armory-published-workflows></armory-published-workflows>`;
     case "/admin/admins":
       return html`<armory-admins></armory-admins>`;
     case "/admin/blocked":
@@ -71,78 +84,6 @@ function section(path: string): TemplateResult {
   }
   return empty("Page not found", "Choose one of the sections above.");
 }
-
-interface Page {
-  total: number;
-  page: number;
-  limit: number;
-}
-
-interface ListState<List> {
-  list?: List | undefined;
-  error?: string | undefined;
-}
-
-/** A list that is loaded page by page. */
-abstract class ListView<List extends Page, State extends ListState<List> = ListState<List>> extends View<State> {
-  protected abstract fetchPage(page: number): Promise<List>;
-  protected abstract renderList(list: List): TemplateResult;
-  private latest = 0;
-
-  override connectedCallback(): void {
-    super.connectedCallback();
-    void this.load(1);
-  }
-
-  protected async load(page = this.state.list?.page ?? 1): Promise<void> {
-    const request = ++this.latest;
-    await this.attempt(
-      async () => {
-        const list = await this.fetchPage(page);
-        // An action can empty the last page.
-        const last = Math.max(1, Math.ceil(list.total / list.limit));
-        if (request !== this.latest) return;
-        if (page > last) await this.load(last);
-        else this.set({ list, error: undefined } as Partial<State>);
-      },
-      (error) => {
-        if (request === this.latest) this.set({ error } as Partial<State>);
-      },
-    );
-  }
-
-  protected renderPage(): TemplateResult {
-    const { list, error } = this.state;
-    if (error !== undefined) return failure(error, () => void this.load());
-    if (!list) return loading("the list");
-    return html`${this.renderList(list)}${pager(list, (page) => void this.load(page))}`;
-  }
-}
-
-const WARNING_LABELS: Record<string, string> = {
-  registry_owner_mismatch: "Registry owner",
-  previously_delisted: "Was delisted",
-  image_changed: "Image",
-  env_changed: "Variables",
-  volumes_changed: "Volumes",
-  icon_changed: "Icon",
-  verification_missing: "Not verified",
-  verification_failed: "Verification failed",
-  verification_inconclusive: "Verification inconclusive",
-  candidate_regression: "Candidate regression",
-};
-
-/** Warnings about what is wrong, and not only about what changed. */
-const SERIOUS = [
-  "registry_owner_mismatch", "previously_delisted", "verification_failed", "verification_inconclusive", "candidate_regression",
-];
-
-const isSerious = ({ code }: { code: string }) => SERIOUS.includes(code);
-
-/** What is wrong comes first, so that a short row never hides it behind a mere change. */
-const warningPills = (warnings: readonly { code: string }[]) =>
-  pillRow([...warnings].sort((a, b) => Number(isSerious(b)) - Number(isSerious(a))).map((warning) => html`
-    <void-badge size="sm" variant="outline" color=${isSerious(warning) ? "warning" : "default"}>${WARNING_LABELS[warning.code] ?? warning.code}</void-badge>`));
 
 export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<ListAdminSubmissionsResponse> & { status: string }> {
   protected state: ListState<ListAdminSubmissionsResponse> & { status: string } = { status: "pending" };
@@ -160,15 +101,10 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
   protected override render() {
     return html`
       <void-section gap="stack">
-        <void-segmented-control aria-label="Status" value=${this.state.status}
-          @void-change=${(event: Event) => {
-            this.set({ status: valueOf(event), list: undefined });
-            void this.load(1);
-          }}>
-          <void-segmented-control-item value="pending">Pending</void-segmented-control-item>
-          <void-segmented-control-item value="approved">Approved</void-segmented-control-item>
-          <void-segmented-control-item value="rejected">Rejected</void-segmented-control-item>
-        </void-segmented-control>
+        ${statusControl(this.state.status, (status) => {
+          this.set({ status, list: undefined });
+          void this.load(1);
+        })}
         ${this.renderPage()}
       </void-section>`;
   }
@@ -203,163 +139,15 @@ export class QueuePage extends ListView<ListAdminSubmissionsResponse, ListState<
   }
 }
 
-/** The fields of a dialog or form that names a GitHub user. */
-interface NamedUser {
-  id: string;
-  login: string;
-}
-
-const userFields = (user: NamedUser, change: (user: NamedUser) => void) => html`
-  <div class="pair">
-    <void-field label="GitHub login" required>
-      <void-input data-login autocomplete="off" autocapitalize="none" spellcheck="false" .value=${user.login}
-        @void-input=${(event: Event) => { change({ ...user, login: valueOf(event).trim() }); }}></void-input>
-    </void-field>
-    <void-field label="GitHub user ID" required>
-      <void-input data-user-id inputmode="numeric" autocomplete="off" .value=${user.id}
-        @void-input=${(event: Event) => { change({ ...user, id: valueOf(event).trim() }); }}></void-input>
-      <void-field-helper>The number at api.github.com/users/&lt;login&gt;</void-field-helper>
-    </void-field>
-  </div>`;
-
-const isNamed = ({ id, login }: NamedUser) => /^[1-9]\d{0,14}$/.test(id) && login !== "";
-
 export const DELIST_NOTICE =
   "Delisting hides this app from the catalog only. Copies already installed in forts keep running, and WorkFort does not warn about delisted apps yet.";
 
-interface PublishedState {
-  q: string;
-  /** What the admin is about to do. */
-  action?: { kind: "delist" | "transfer"; app: CatalogApp } | undefined;
-  reason: string;
-  user: NamedUser;
-  busy: boolean;
-  actionError?: string | undefined;
-  done: string;
-  /** Delisted here. The public list can still have them for a minute. */
-  delisted: Set<string>;
-}
+export class PublishedPage extends PublishedView {
+  protected readonly names = { one: "app", many: "apps", notice: DELIST_NOTICE };
 
-export class PublishedPage extends ListView<ListAppsResponse, ListState<ListAppsResponse> & PublishedState> {
-  protected state: ListState<ListAppsResponse> & PublishedState = {
-    q: "", reason: "", user: { id: "", login: "" }, busy: false, done: "", delisted: new Set(),
-  };
-  private timer: ReturnType<typeof setTimeout> | undefined;
-
-  override connectedCallback(): void {
-    super.connectedCallback();
-    document.title = "Published apps | WorkFort Apps moderation";
-  }
-
-  protected fetchPage(page: number) {
-    const path = `/api/v1/apps${query({ q: this.state.q.trim(), page, limit: LIMIT })}`;
-    return call(ListAppsResponseSchema, path, { signal: this.signal });
-  }
-
-  private readonly act = async () => {
-    const { action, reason, user, delisted } = this.state;
-    if (!action) return;
-    const { kind, app } = action;
-    this.set({ busy: true, actionError: undefined });
-    await this.attempt(
-      async () => {
-        const json =
-          kind === "delist"
-            ? toWireJson(DelistAppRequestSchema, create(DelistAppRequestSchema, { reason: reason.trim() }))
-            : toWireJson(
-                TransferAppOwnerRequestSchema,
-                create(TransferAppOwnerRequestSchema, { githubUserId: BigInt(user.id), githubLogin: user.login }),
-              );
-        await run(`/api/v1/admin/apps/${app.id}/${kind === "delist" ? "delist" : "transfer-owner"}`, { method: "POST", json });
-        this.set({
-          action: undefined,
-          busy: false,
-          done: kind === "delist" ? `${app.label} is delisted.` : `${app.label} now belongs to ${user.login}.`,
-          delisted: kind === "delist" ? new Set([...delisted, app.id]) : delisted,
-        });
-      },
-      (actionError) => { this.set({ busy: false, actionError }); },
-    );
-  };
-
-  protected override render() {
-    const { q, done } = this.state;
-    return html`
-      <void-section gap="stack">
-        <void-input type="search" aria-label="Search published apps" placeholder="Search published apps" maxlength="100" .value=${q}
-          @void-input=${(event: Event) => {
-            this.set({ q: valueOf(event) });
-            clearTimeout(this.timer);
-            this.timer = setTimeout(() => void this.load(1), 250);
-          }}></void-input>
-        ${done
-          ? html`<void-alert color="success" data-done><void-alert-description>${done} Public lists can take a minute to follow.</void-alert-description></void-alert>`
-          : nothing}
-        ${this.renderPage()}
-      </void-section>
-      ${this.renderDialog()}`;
-  }
-
-  protected renderList(list: ListAppsResponse) {
-    if (list.items.length === 0) return empty("No apps found", this.state.q ? "Try other words." : "Nothing is published yet.");
-    const open = (kind: "delist" | "transfer", app: CatalogApp) => () => {
-      this.set({ action: { kind, app }, reason: "", user: { id: "", login: "" }, actionError: undefined });
-    };
-    return html`
-      <void-table stack hoverable aria-label="Published apps">
-        <table>
-          <thead><tr><th data-stack="title">App</th><th>Owner</th><th>Category</th><th>Updated</th><th data-stack="actions">Actions</th></tr></thead>
-          <tbody>
-            ${list.items.map(({ app, ownerLogin, updatedAt }) => app === undefined ? nothing : html`
-              <tr>
-                <td><a class="app-link" href=${`/apps/${app.id}`}>${appIcon(app.iconUrl)}<span>${app.label} <span class="muted">${app.version}</span></span></a></td>
-                <td>${ownerLogin}</td>
-                <td>${app.category}</td>
-                <td class="nowrap">${date(updatedAt)}</td>
-                <td>
-                  ${this.state.delisted.has(app.id)
-                    ? statusState("delisted")
-                    : html`<void-actions>
-                        <void-button size="sm" @click=${open("transfer", app)}>Transfer</void-button>
-                        <void-button size="sm" color="error" data-delist=${app.id} @click=${open("delist", app)}>Delist</void-button>
-                      </void-actions>`}
-                </td>
-              </tr>`)}
-          </tbody>
-        </table>
-      </void-table>`;
-  }
-
-  private renderDialog() {
-    const { action, reason, user, busy, actionError } = this.state;
-    const close = () => { this.set({ action: undefined }); };
-    const delist = action?.kind !== "transfer";
-    const ready = delist ? reason.trim() !== "" : isNamed(user);
-    return html`
-      <void-dialog ?open=${action !== undefined} @void-close=${close}>
-        <void-dialog-title>${delist ? "Delist" : "Transfer"} ${action?.app.label}</void-dialog-title>
-        <void-dialog-description>
-          ${delist ? DELIST_NOTICE : "The new owner can submit updates from then on. Pending submissions of the old owner are rejected."}
-        </void-dialog-description>
-        <void-dialog-body>
-          <void-stack gap="inside">
-            ${delist
-              ? html`<void-field label="Reason" required>
-                  <void-textarea rows="3" maxlength="1000" data-reason .value=${reason}
-                    @void-input=${(event: Event) => { this.set({ reason: valueOf(event) }); }}></void-textarea>
-                  <void-field-helper>Recorded in the audit log</void-field-helper>
-                </void-field>`
-              : userFields(user, (next) => { this.set({ user: next }); })}
-            ${actionError === undefined ? nothing : failure(actionError)}
-          </void-stack>
-        </void-dialog-body>
-        <void-dialog-actions>
-          <void-button @click=${close}>Cancel</void-button>
-          <void-button variant="filled" color=${delist ? "error" : "default"} data-confirm ?disabled=${!ready || busy} @click=${this.act}>
-            ${delist ? "Delist app" : "Transfer app"}
-          </void-button>
-        </void-dialog-actions>
-      </void-dialog>`;
+  protected async search(search: string) {
+    const { items, ...page } = await call(ListAppsResponseSchema, `/api/v1/apps${search}`, { signal: this.signal });
+    return { ...page, items: items.map(({ app, ...item }) => ({ entry: app, ...item })) };
   }
 }
 

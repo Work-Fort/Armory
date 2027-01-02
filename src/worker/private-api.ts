@@ -14,6 +14,10 @@ import {
   withdrawSubmission,
 } from "./submissions";
 import { createEvidenceUrl, getVerification, listOwnVerifications } from "./verification-reads";
+import {
+  createWorkflowSubmission, getWorkflowSubmission, listMyWorkflowSubmissions, updateWorkflowSubmission,
+  withdrawWorkflowSubmission,
+} from "./workflow-submissions";
 
 type Handler = (request: Request, env: Cloudflare.Env) => Promise<Response>;
 type Methods = Partial<Record<string, Handler>>;
@@ -65,6 +69,10 @@ function route(pathname: string): Methods | undefined {
       return { POST: createSubmission };
     case "/api/v1/submissions/mine":
       return readable(listMySubmissions);
+    case "/api/v1/workflow-submissions":
+      return { POST: createWorkflowSubmission };
+    case "/api/v1/workflow-submissions/mine":
+      return readable(listMyWorkflowSubmissions);
   }
   const [, verification, evidence] =
     /^\/api\/v1\/verifications\/([^/]+)(?:\/evidence\/([^/]+)\/url)?$/.exec(pathname) ?? [];
@@ -72,6 +80,15 @@ function route(pathname: string): Methods | undefined {
     return evidence === undefined
       ? readable((request, env) => getVerification(request, env, verification))
       : { POST: (request, env) => createEvidenceUrl(request, env, verification, evidence) };
+  }
+  const [, workflow, withdraw] = /^\/api\/v1\/workflow-submissions\/([\w-]{1,64})(\/withdraw)?$/.exec(pathname) ?? [];
+  if (workflow !== undefined) {
+    return withdraw === undefined
+      ? {
+          ...readable((request, env) => getWorkflowSubmission(request, env, workflow)),
+          PUT: (request, env) => updateWorkflowSubmission(request, env, workflow),
+        }
+      : { POST: (request, env) => withdrawWorkflowSubmission(request, env, workflow) };
   }
   const [, id, action] = /^\/api\/v1\/submissions\/([\w-]{1,64})(?:\/(withdraw|verifications))?$/.exec(pathname) ?? [];
   if (id === undefined) return undefined;

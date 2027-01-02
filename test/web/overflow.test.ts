@@ -45,10 +45,10 @@ it("admin_moderation_nav_caps_inline_controls_at_four_and_reaches_overflow_secti
 
   expect(texts(await nav(), "void-nav-links > a")).toEqual(["Submissions", "Published apps", "Regressions"]);
   expect(inline(await nav())).toHaveLength(4);
-  expect(texts(await nav(), "void-dropdown-menu-item")).toEqual(["Admins", "Blocked publishers", "Audit log"]);
+  expect(texts(await nav(), "void-dropdown-menu-item")).toEqual(["Workflow submissions", "Published workflows", "Admins", "Blocked publishers", "Audit log"]);
   expect((await trigger()).hasAttribute("aria-current")).toBe(false);
 
-  const sections = [["Admins", "/admin/admins"], ["Blocked publishers", "/admin/blocked"], ["Audit log", "/admin/audit"]] as const;
+  const sections = [["Workflow submissions", "/admin/workflows"], ["Published workflows", "/admin/published-workflows"], ["Admins", "/admin/admins"], ["Blocked publishers", "/admin/blocked"], ["Audit log", "/admin/audit"]] as const;
   for (const way of ["click", "keyboard"]) {
     for (const [label, path] of sections) {
       navigate("/admin");
@@ -61,7 +61,7 @@ it("admin_moderation_nav_caps_inline_controls_at_four_and_reaches_overflow_secti
         item(menu, label).querySelector("a")?.click();
       } else {
         press(await trigger(), "Enter");
-        await vi.waitFor(() => { expect(document.activeElement).toBe(item(menu, "Admins")); });
+        await vi.waitFor(() => { expect(document.activeElement).toBe(item(menu, "Workflow submissions")); });
         while (document.activeElement !== item(menu, label)) press(document.activeElement ?? menu, "ArrowDown");
         press(item(menu, label), "Enter");
       }
@@ -75,11 +75,7 @@ it("admin_moderation_nav_caps_inline_controls_at_four_and_reaches_overflow_secti
   }
 });
 
-it.each([
-  ["wide", false, ["Apps", "Submit"], ["My submissions", "Admin", "Sign out"]],
-  ["narrow", true, ["Apps"], ["Submit", "My submissions", "Admin", "Sign out"]],
-] as const)("primary_nav_overflow_menu_keeps_header_within_four_controls_and_reaches_sign_out (%s)", async (_, matches, links, items) => {
-  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches }));
+it("primary_nav_overflow_menu_keeps_header_within_four_controls_and_reaches_sign_out", async () => {
   let refuse = true;
   let isSignedIn = true;
   const calls = serveAdmin(({ path }) => {
@@ -93,9 +89,9 @@ it.each([
   const logouts = () => calls.filter(({ path }) => path === "/auth/logout").length;
   const bar = await find(show("armory-app"), "void-nav-bar");
   const trigger = await find(bar, "[aria-label='More actions']");
-  expect(texts(bar, "void-nav-links > a")).toEqual(links);
+  expect(texts(bar, "void-nav-links > a")).toEqual(["Apps", "Workflows"]);
   expect(inline(bar).length).toBeLessThanOrEqual(4);
-  expect(texts(bar, "void-dropdown-menu-item")).toEqual(items);
+  expect(texts(bar, "void-dropdown-menu-item")).toEqual(["Submit", "My submissions", "Admin", "Sign out"]);
 
   // ArrowUp opens the menu at its last item.
   press(trigger, "ArrowUp");
@@ -176,8 +172,8 @@ it("catalog_card_orders_category_first_then_popular_tags_with_overflow_popover",
     const popover = await find(cards[i] ?? document.body, "void-popover");
     const trigger = await find(popover, "[aria-label='More tags']");
     const content = await find(popover, "void-popover-content");
-    // The button is at the right edge of the card, so its list opens from that edge.
-    expect(popover.getAttribute("align")).toBe("end");
+    // The button is right after the tags, at the left of the card, so its list opens to the right.
+    expect(popover.getAttribute("align")).toBe("start");
     for (const activate of [() => { trigger.click(); }, () => press(trigger, "Enter"), () => press(trigger, " ")]) {
       expect(popover.hasAttribute("open")).toBe(false);
       activate();

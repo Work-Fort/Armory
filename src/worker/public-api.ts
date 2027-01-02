@@ -1,28 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-// The public read API: no sign-in, published apps only, readable from any origin.
-import type { DescMessage, MessageInitShape } from "@bufbuild/protobuf";
+// The public read API: no sign-in, published apps and workflows only, readable from any origin.
 import {
   CatalogSchema,
   GetAppResponseSchema,
   ListAppsResponseSchema,
-  ListCategoriesResponseSchema,
 } from "@workfort/proto";
 import { edgeCached, revalidate } from "./edge-cache";
 import { entryDigest } from "./entry-digest";
-import { APP_NAME, APP_NAME_MAX, CATEGORY, CATEGORY_MAX } from "./manifest";
+import { CACHE_CONTROL, categoriesOf, json, listPublished } from "./listing";
+import { APP_NAME, APP_NAME_MAX } from "./manifest";
 import { releaseBindings, selectBindings, type BindingRow } from "./release-artifacts";
-import { errorResponse, methodNotAllowed, notFound } from "./responses";
+import { methodNotAllowed, notFound } from "./responses";
 import { publicVerifications, selectPublic, type PublicRow } from "./verification-records";
-import { catalogApp, JSON_TYPE, messageJson, readPaging, sha256Hex, type AppRow } from "./wire";
+import { catalogApp, type AppRow } from "./wire";
+import {
+  catalogWorkflow, listWorkflows, publicBundle, SELECT_PUBLISHED_WORKFLOWS, workflowDetail, type WorkflowRow,
+} from "./workflow-catalog";
 
-/** How long a publish or delist takes to be live everywhere. */
-const CACHE_CONTROL = "public, max-age=60, s-maxage=60";
-const ICON_CACHE_CONTROL = "public, max-age=31536000, immutable";
+/** For what has its digest in its address. */
+const FOREVER = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 5;
-
-const QUERY_MAX = 100;
+const CATALOG_FORMAT = 6;
 
 interface PublishedRow extends AppRow {
   published_revision_id: string;
@@ -59,57 +58,53 @@ export async function publicApi(
 }
 
 function route(
-  { origin, pathname, searchParams }: URL,
+  url: URL,
   request: Request,
   env: Cloudflare.Env,
   ctx: ExecutionContext,
 ): (() => Promise<Response>) | undefined {
-  if (pathname === "/catalog.json") {
-    return () => edgeCached(ctx, `${origin}/catalog.json`, () => catalog(env, origin));
+  const { origin, pathname } = url;
+  switch (pathname) {
+    case "/catalog.json":
+      return () => edgeCached(ctx, `${origin}/catalog.json`, () => catalog(env, origin));
+    case "/api/v1/categories":
+      return () => edgeCached(ctx, `${origin}/api/v1/categories`, () => categoriesOf(env, "apps"));
+    case "/api/v1/workflow-categories":
+      return () => edgeCached(ctx, `${origin}/api/v1/workflow-categories`, () => categoriesOf(env, "workflows"));
+    case "/api/v1/apps":
+      return () => listApps(url, request, env, ctx);
+    case "/api/v1/workflows":
+      return () => listWorkflows(url, request, env, ctx);
   }
-  if (pathname === "/api/v1/categories") {
-    return () => edgeCached(ctx, `${origin}/api/v1/categories`, () => categories(env));
-  }
-  if (pathname === "/api/v1/apps") {
-    return () => listApps(searchParams, origin, request, env, ctx);
-  }
-  const id = /^\/api\/v1\/apps\/([^/]+)$/.exec(pathname)?.[1];
-  if (id !== undefined) {
+  const [, list, id] = /^\/api\/v1\/(apps|workflows)\/([^/]+)$/.exec(pathname) ?? [];
+  if (list !== undefined && id !== undefined) {
+    const detail = list === "apps" ? appDetail : workflowDetail;
     return async () =>
       id.length <= APP_NAME_MAX && APP_NAME.test(id)
-        ? edgeCached(ctx, `${origin}/api/v1/apps/${id}`, () => appDetail(env, origin, id))
+        ? edgeCached(ctx, `${origin}/api/v1/${list}/${id}`, () => detail(env, origin, id))
         : notFound();
   }
   const [, sha256, ext] = /^\/icons\/([0-9a-f]{64})\.(png|webp)$/.exec(pathname) ?? [];
   if (sha256 !== undefined && ext !== undefined) {
-    return async () => {
-      const key = `${origin}/icons/${sha256}.${ext}`;
-      const response = await edgeCached(ctx, key, () => icon(env, sha256, ext));
-      if (response.status !== 200) return response;
-      // Clients keep an icon forever, but the edge only for as long as the rest,
-      // so that a delisted app's icon stops being served.
-      const lasting = new Response(response.body, response);
-      lasting.headers.set("Cache-Control", ICON_CACHE_CONTROL);
-      return lasting;
-    };
+    return () => lasting(ctx, `${origin}/icons/${sha256}.${ext}`, () => icon(env, sha256, ext));
+  }
+  const bundle = /^\/workflows\/sha256\/([0-9a-f]{64})\.json$/.exec(pathname)?.[1];
+  if (bundle !== undefined) {
+    return () => lasting(ctx, `${origin}/workflows/sha256/${bundle}.json`, () => publicBundle(env, bundle));
   }
   return undefined;
 }
 
-/** A cacheable response. */
-async function json<Desc extends DescMessage>(
-  schema: Desc,
-  message: MessageInitShape<Desc>,
-  etag?: string,
-): Promise<Response> {
-  const body = messageJson(schema, message);
-  return new Response(body, {
-    headers: {
-      "Content-Type": JSON_TYPE,
-      "Cache-Control": CACHE_CONTROL,
-      ETag: etag ?? `"${await sha256Hex(body)}"`,
-    },
-  });
+/**
+ * Clients keep it forever, but the edge only for as long as the rest, so that what
+ * a delisted app or workflow has stops being served.
+ */
+async function lasting(ctx: ExecutionContext, key: string, build: () => Promise<Response>): Promise<Response> {
+  const response = await edgeCached(ctx, key, build);
+  if (response.status !== 200) return response;
+  const kept = new Response(response.body, response);
+  kept.headers.set("Cache-Control", FOREVER);
+  return kept;
 }
 
 /** What Armory adds to apps, by the ID of the published revision that it belongs to. */
@@ -158,16 +153,17 @@ const listedApp = async (row: ListedAppRow, origin: string, added: Additions) =>
 });
 
 async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
-  // One batch is one transaction, so the ETag always belongs to these apps.
-  const [meta, apps, verified, released] = await env.DB.batch([
+  // One batch is one transaction, so the ETag always belongs to these entries.
+  const [meta, apps, workflows, verified, released] = await env.DB.batch([
     env.DB.prepare("SELECT updated_at, version FROM catalog_meta WHERE id = 1"),
     env.DB.prepare(
       "SELECT manifest_json, published_revision_id, icon_sha256, icon_ext FROM apps WHERE status = 'published' ORDER BY id",
     ),
+    env.DB.prepare(SELECT_PUBLISHED_WORKFLOWS),
     ...selectAdditions("SELECT published_revision_id FROM apps WHERE status = 'published'").map((sql) => env.DB.prepare(sql)),
   ]);
   const current = meta?.results[0] as { updated_at: string; version: number } | undefined;
-  if (!current || !apps) throw new Error("catalog_meta has no row");
+  if (!current || !apps || !workflows) throw new Error("catalog_meta has no row");
   const added = additions(env, verified, released);
   return json(
     CatalogSchema,
@@ -175,101 +171,20 @@ async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
       schemaVersion: 1,
       updatedAt: current.updated_at,
       apps: await Promise.all((apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, added))),
+      workflows: await Promise.all((workflows.results as WorkflowRow[]).map((row) => catalogWorkflow(row, origin))),
     },
     `"${String(CATALOG_FORMAT)}-${String(current.version)}"`,
   );
 }
 
-/** The words of a search, lowercase. Punctuation only separates words, as in the index. */
-const searchWords = (q: string) =>
-  q.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
-
-async function listApps(
-  params: URLSearchParams,
-  origin: string,
-  request: Request,
-  env: Cloudflare.Env,
-  ctx: ExecutionContext,
-): Promise<Response> {
-  const errors: { location: string; message: string }[] = [];
-  const invalid = (name: string, message: string) => {
-    errors.push({ location: `query.${name}`, message });
-  };
-  const q = (params.get("q") ?? "").trim();
-  if (q.length > QUERY_MAX) invalid("q", `must be at most ${String(QUERY_MAX)} characters`);
-  const category = params.get("category") ?? "";
-  if (category && (category.length > CATEGORY_MAX || !CATEGORY.test(category))) {
-    invalid("category", "is not a valid category name");
-  }
-  const paging = readPaging(params);
-  errors.push(...paging.errors);
-  if (errors.length > 0) {
-    return errorResponse(400, "invalid_query", "the query parameters are not valid", { errors });
-  }
-  const { page, limit } = paging;
-
-  const words = searchWords(q);
-  if (q && words.length === 0) {
-    return json(ListAppsResponseSchema, { items: [], total: 0, page, limit });
-  }
-
-  const key = new URLSearchParams({
-    q: words.join(" "),
-    category,
-    page: String(page),
-    limit: String(limit),
+const listApps = (url: URL, request: Request, env: Cloudflare.Env, ctx: ExecutionContext) =>
+  listPublished<ListedAppRow>("apps", LISTED_COLUMNS, url, request, env, ctx, async ({ rows, ...page }) => {
+    const added = await additionsOf(env, rows);
+    return json(ListAppsResponseSchema, {
+      ...page,
+      items: await Promise.all(rows.map((row) => listedApp(row, url.origin, added))),
+    });
   });
-  return edgeCached(ctx, `${origin}/api/v1/apps?${key.toString()}`, async () => {
-    // Only requests that reach D1 count, so popular pages never run into it.
-    const client = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    if (env.SEARCH_RATE_LIMITER && !(await env.SEARCH_RATE_LIMITER.limit({ key: client })).success) {
-      return errorResponse(429, "rate_limited", "too many requests", {
-        headers: { "Retry-After": "60" },
-      });
-    }
-    return searchApps(env, origin, words, category, page, limit);
-  });
-}
-
-async function searchApps(
-  env: Cloudflare.Env,
-  origin: string,
-  words: string[],
-  category: string,
-  page: number,
-  limit: number,
-): Promise<Response> {
-  let from = "apps WHERE apps.status = 'published'";
-  let order = "apps.label COLLATE NOCASE, apps.id";
-  const values: string[] = [];
-  if (words.length > 0) {
-    from = "apps_fts JOIN apps ON apps.id = apps_fts.id WHERE apps_fts MATCH ? AND apps.status = 'published'";
-    // A match in the name or label counts most. The weights follow the column order.
-    order = "bm25(apps_fts, 8, 10, 4, 1, 2, 2), apps.id";
-    // Quoted, so no word is read as an FTS5 operator. Each one matches as a prefix.
-    values.push(words.map((word) => `"${word}"*`).join(" "));
-  }
-  if (category) {
-    from += " AND apps.category = ?";
-    values.push(category);
-  }
-  const [count, rows] = await env.DB.batch([
-    env.DB.prepare(`SELECT count(*) AS total FROM ${from}`).bind(...values),
-    env.DB.prepare(`SELECT ${LISTED_COLUMNS} FROM ${from} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(
-      ...values,
-      limit,
-      (page - 1) * limit,
-    ),
-  ]);
-  const listed = (rows?.results ?? []) as ListedAppRow[];
-  const added = await additionsOf(env, listed);
-  return json(ListAppsResponseSchema, {
-    items: await Promise.all(listed.map((row) => listedApp(row, origin, added))),
-    total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
-    page,
-    limit,
-  });
-}
 
 async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promise<Response> {
   const row = await env.DB.prepare(
@@ -281,20 +196,22 @@ async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promi
   return json(GetAppResponseSchema, { app: await listedApp(row, origin, await additionsOf(env, [row])) });
 }
 
-async function categories(env: Cloudflare.Env): Promise<Response> {
-  const { results } = await env.DB.prepare(
-    "SELECT category AS name, count(*) AS count FROM apps WHERE status = 'published' GROUP BY category ORDER BY category",
-  ).all<{ name: string; count: number }>();
-  return json(ListCategoriesResponseSchema, { categories: results });
-}
-
-/** An icon is public only while a published app uses it, so none is served before its review. */
+/**
+ * An icon or picture is public only while a published app or workflow uses it, so none is
+ * served before its review.
+ */
 async function icon(env: Cloudflare.Env, sha256: string, ext: string): Promise<Response> {
   // D1 returns a BLOB as a list of numbers.
   const bytes = await env.DB.prepare(
-    `SELECT bytes FROM icons WHERE sha256 = ? AND ext = ? AND EXISTS (
+    `SELECT bytes FROM icons WHERE sha256 = ? AND ext = ? AND (EXISTS (
        SELECT 1 FROM apps
-       WHERE icon_sha256 = icons.sha256 AND icon_ext = icons.ext AND status = 'published')`,
+       WHERE icon_sha256 = icons.sha256 AND icon_ext = icons.ext AND status = 'published')
+     OR EXISTS (
+       SELECT 1 FROM workflows
+       WHERE icon_sha256 = icons.sha256 AND icon_ext = icons.ext AND status = 'published')
+     OR EXISTS (
+       SELECT 1 FROM workflow_pictures AS p JOIN workflows AS w ON w.published_revision_id = p.revision_id
+       WHERE p.sha256 = icons.sha256 AND w.status = 'published'))`,
   )
     .bind(sha256, ext)
     .first<number[]>("bytes");

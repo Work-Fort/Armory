@@ -6,9 +6,10 @@ import { privateApi } from "./private-api";
 import { deleteDelistedManifests, deleteExpiredObjects, releaseArtifactsApi } from "./release-artifacts";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
 import { verificationsApi } from "./verifications";
+import { deleteUnusedBundles } from "./workflow-submissions";
 
 /** Paths that are never the SPA's. Keep run_worker_first in wrangler.toml in step. */
-const WORKER_PATHS = /^\/(?:catalog\.json$|(?:api|auth|icons|assets)\/)/;
+const WORKER_PATHS = /^\/(?:catalog\.json$|(?:api|auth|icons|assets|workflows\/sha256)\/)/;
 
 async function route(
   request: Request,
@@ -57,7 +58,7 @@ export default {
   async scheduled(_controller, env) {
     // None may keep the others from running.
     const results = await Promise.allSettled([
-      deleteUnusedIcons(env), deleteDelistedManifests(env), deleteExpiredObjects(env),
+      deleteUnusedIcons(env), deleteDelistedManifests(env), deleteExpiredObjects(env), deleteUnusedBundles(env),
     ]);
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;

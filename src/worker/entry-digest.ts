@@ -12,7 +12,7 @@ const PUBLISHED: ReadonlySet<string> = new Set(MANIFEST_KEYS.app);
  * RFC 8785 (JCS). JSON.stringify writes strings and numbers as it demands, and
  * sort() compares UTF-16 code units, as it does.
  */
-function jcs(value: JsonValue): string {
+export function jcs(value: JsonValue): string {
   if (Array.isArray(value)) return `[${value.map(jcs).join(",")}]`;
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   const members = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
@@ -21,7 +21,7 @@ function jcs(value: JsonValue): string {
 
 /**
  * The text that is hashed: the app as the catalog writes it, without what Armory adds
- * to the manifest (icon_url, verification, entry_digest and release_artifacts). Empty
+ * to the manifest (icon_url, verification, entry_digest, release_artifacts and security_scan). Empty
  * tags are left out, unlike other empty lists, so an app without tags keeps the digest
  * that it had before there were any.
  */
