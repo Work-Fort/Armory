@@ -1,6 +1,6 @@
 # WorkFort Armory
 
-App registry and marketplace for containerized Scope and Pylon micro-frontend applications (`https://apps.workfort.dev`).
+App registry and marketplace for containerized Scope and Pylon micro-frontend applications, and for Flow workflows (`https://apps.workfort.dev`).
 
 A Cloudflare Worker (`src/worker/`) with a D1 database (`migrations/`), and a Vite web app (`web/`) served through Workers Static Assets.
 
@@ -22,17 +22,18 @@ For hot reload of the web app, run `mise exec -- vite web` next to `mise run dev
 
 ## Web app
 
-`web/src/` is a single-page app of Lit elements that render into the page itself, with `@voidable/ui` and `@voidable/theme`. `app.ts` picks the page for the path: `/`, `/apps/{id}`, `/submit`, `/my-submissions` and `/admin/...`.
+`web/src/` is a single-page app of Lit elements that render into the page itself, with `@voidable/ui` and `@voidable/theme`. `app.ts` picks the page for the path: `/`, `/apps/{id}`, `/workflows`, `/workflows/{id}`, `/submit`, `/submit/workflow`, `/my-submissions`, `/my-submissions/workflows` and `/admin/...`.
 
 - **Publishers' text** is only ever a Lit text binding. Never use `unsafeHTML`, `innerHTML` or a Markdown renderer for it, and show links through `outsideLink` and icons through `appIcon`.
-- **Validation** in the browser is the server's own `validateManifest`, so there are no second rules to keep in step.
+- **Validation** in the browser is the server's own `validateManifest` and, for workflows, `workflow-bundle.ts`, so there are no second rules to keep in step.
 - **Compose files** (`lib/compose.ts`) follow the conventions of Scope's App Store. Secrets are generated in the browser and never sent.
 - **The review page** (`lib/diff.ts`) compares every field of two manifests, also ones a later contract adds.
+- **Workflow previews** (`lib/workflow-preview.ts`) draw the screens from the bundle and its own examples. They are inert: no request, no script, no working link or button. `TestWorkflowPreviewNoEffects` checks it.
 - **Tests** in `test/web/` run in happy-dom with a fake server.
 
 ## Public API
 
-Needs no sign-in, can be read from any origin and returns published apps only. The bodies are the `workfort.armory.v1` types of [`@workfort/proto`](https://github.com/Work-Fort/Proto).
+Needs no sign-in, can be read from any origin and returns published apps and workflows only. The bodies are the `workfort.armory.v1` types of [`@workfort/proto`](https://github.com/Work-Fort/Proto).
 
 | Path | Returns |
 |---|---|
@@ -40,13 +41,27 @@ Needs no sign-in, can be read from any origin and returns published apps only. T
 | `GET /api/v1/apps?q=&category=&page=&limit=` | Search, also by tag. `q` has at most 100 characters, `limit` is 1 to 50 (default 24) |
 | `GET /api/v1/apps/{id}` | One app |
 | `GET /api/v1/categories` | Categories with their number of apps |
-| `GET /icons/{sha256}.{png,webp}` | The icon of a published app. Any other icon is a 404, except for its uploaders and admins |
+| `GET /api/v1/workflows?q=&category=&page=&limit=` | Search workflows, with the same limits as apps |
+| `GET /api/v1/workflows/{id}` | One workflow |
+| `GET /api/v1/workflow-categories` | Categories with their number of workflows |
+| `GET /workflows/sha256/{bundle_digest}.json` | The exact bytes of a published workflow bundle |
+| `GET /icons/{sha256}.{png,webp}` | The icon of a published app or workflow. Any other icon is a 404, except for its uploaders and admins |
 
 - **Errors** are a `workfort.common.v1.Problem` (RFC 9457, `application/problem+json`). Build them with `errorResponse`, or `manifestProblem` for a refused manifest, in `src/worker/responses.ts`.
 - **Caching:** responses are cached for 60 seconds and never purged, because a purge only reaches one Cloudflare location. Build cache keys only from checked and normalized values.
 - **Catalog changes** must raise `catalog_meta.version` and set `updated_at` in the same D1 `batch()`. The `ETag` of `/catalog.json` comes from that version, so without it Scope keeps the old catalog.
 - **`entry_digest`** (`src/worker/entry-digest.ts`) names the published manifest of a catalog entry: the SHA-256 of its RFC 8785 form, without `icon_url`, `verification`, `entry_digest` and `release_artifacts`, and without `tags` if there are none. It is no image digest. Clients compute it again, so its rule in `workfort/armory/v1/catalog.proto` must not change. `test/fixtures/armory_catalog_entry_v1.json` has golden entries for clients in any language.
 - **App manifests** go through `validateManifest` in `src/worker/manifest.ts` before they are stored. It refuses unknown keys, so a new Proto field needs a check there first.
+
+### Workflow bundles
+
+A bundle is a `WorkflowBundle` from Proto as JSON. `src/worker/workflow-bundle.ts` checks it before it is stored, and refuses instead of repairing:
+
+- **Bytes:** at most 512 KiB, and exactly the RFC 8785 form of its ProtoJSON with `snake_case` keys and without default values. Duplicate and unknown keys are refused before the Protobuf decoder sees them.
+- **No bindings to one Fort**, no extensions that run code, no Go templates, no links except `https`, no secrets and no invisible characters, also in prompts and preview examples.
+- **Expressions** (`expression.ts`) are CEL with a bounded size and only known names.
+- **`bundle_digest`** is the SHA-256 of those bytes, and `entry_digest` names the entry of the catalog as it does for apps.
+- **What people read before installing** (steps, actions, instructions to agents) is taken from the bundle itself, so a publisher can't describe it differently.
 
 ## Sign-in and publisher API
 
@@ -62,12 +77,14 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 | `GET /api/v1/submissions/{id}` | One of them |
 | `PUT /api/v1/submissions/{id}` | Edits a pending one by adding a revision. At most 20 per submission |
 | `POST /api/v1/submissions/{id}/withdraw` | Withdraws a pending one |
+| `/api/v1/workflow-submissions`, with the same paths and limits | The same for workflows, with the bundle in the body |
 | `POST /api/v1/icons` | Stores a PNG or WebP of at most 128 KiB, sent as the raw body. At most 20 in 24 hours |
 
 - **New routes** go in `src/worker/private-api.ts`. It refuses every change under `/api/` and `/auth/` whose `Origin` is missing or not Armory's own.
 - **Who may do what** comes from `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
 - **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
-- **Icons** that no app or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`.
+- **Icons** that no app, workflow or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`. It also deletes workflow bundles that nothing uses any more.
+- **Workflow submissions** have no messages in Proto yet. Their types are in `src/worker/workflow-wire.ts`, which the web app shares.
 
 ## Admin API
 
@@ -80,6 +97,8 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending |
 | `POST apps/{id}/delist` | Takes an app out of the catalog and rejects its pending submissions. Its name stays with its owner |
 | `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
+| `GET workflow-submissions`, `GET workflow-submissions/{id}`, `POST workflow-submissions/{id}/approve`, `.../reject` | The same for workflows |
+| `POST workflows/{id}/delist`, `POST workflows/{id}/transfer-owner` | The same for a published workflow |
 | `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
 | `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
 | `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Any admin may add or remove admins, and those in `ADMIN_GITHUB_IDS` can't be removed |

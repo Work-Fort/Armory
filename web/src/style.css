@@ -481,6 +481,16 @@ armory-workflows .catalog-category {
   gap: var(--void-gap-group);
 }
 
+/* A title as the other ones of the page, and not a label in capitals. */
+.detail-side void-panel-title {
+  font-family: var(--void-font-sans);
+  font-size: var(--void-type-body-size);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--void-color-text);
+}
+
 .install-text {
   margin: 0;
   color: var(--void-color-text-secondary);
@@ -732,8 +742,8 @@ armory-workflows .catalog-category {
   margin: 0;
   padding: 0;
   border: 1px solid var(--void-color-border);
-  border-radius: var(--void-radius-lg);
-  background: var(--void-color-bg-aside);
+  border-radius: var(--void-container-radius);
+  background: var(--void-container-surface);
   list-style: none;
   overflow: hidden;
 }
@@ -781,7 +791,7 @@ armory-workflows .catalog-category {
 }
 
 .sign[data-sign="warning"] {
-  color: var(--void-color-warning);
+  color: var(--void-color-caution);
 }
 
 /* A list with a line between its items, without boxes. */
@@ -827,6 +837,12 @@ armory-workflows .catalog-category {
 .step-number {
   color: var(--void-color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* The head of the page has a line already. */
+void-page > .ruled {
+  border-block-start: 0;
+  margin-block-start: calc(-1 * var(--void-space-5));
 }
 
 .review-preview {
@@ -1083,6 +1099,18 @@ armory-workflow-queue void-segmented-control {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The button gets a line of its own below the text. */
+  armory-workflows void-page-head > void-actions,
+  armory-catalog void-page-head > void-actions {
+    grid-area: auto / 1 / auto / -1;
+    margin-block-start: var(--void-gap-inside);
+  }
+
+  armory-workflows void-page-head void-button,
+  armory-catalog void-page-head void-button {
+    width: 100%;
+  }
+
   .preview-thumbs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1092,7 +1120,20 @@ armory-workflow-queue void-segmented-control {
     gap: var(--void-space-4);
   }
 
-  /* Signed in, the links in the menu leave room for the rest on one line. */
+  /* Signed in, the name, two links and the menu fit on one line at 360px. */
+  void-nav-bar[data-one-line] {
+    flex-wrap: nowrap;
+    gap: var(--void-space-3);
+  }
+
+  void-nav-bar[data-one-line] void-nav-links {
+    gap: var(--void-space-3);
+  }
+
+  void-nav-bar[data-one-line] void-nav-links a {
+    padding-inline: 0;
+  }
+
   void-nav-bar[data-one-line] void-nav-links {
     order: 0;
     flex: 0 1 auto;
