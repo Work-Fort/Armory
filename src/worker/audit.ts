@@ -3,7 +3,7 @@ import type { User } from "./session";
 
 export interface AuditEntry {
   action: string;
-  targetType: "submission" | "app" | "user";
+  targetType: "submission" | "app" | "workflow_submission" | "workflow" | "user";
   targetId: string;
   /** GitHub user IDs in it must be strings. */
   details?: Record<string, unknown>;

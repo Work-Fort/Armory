@@ -416,7 +416,7 @@ describe("the catalog", () => {
     const token = await signIn(ADMIN);
     const records = new Map(catalog.steps.flatMap(({ record }) => (record?.id === undefined ? [] : [[record.id, record] as const])));
     let etag = (await open("/catalog.json")).headers.get("ETag");
-    expect(etag).toBe('"5-7"');
+    expect(etag).toBe('"6-7"');
     for (const step of catalog.steps) {
       const before = await meta();
       // An admin acts a minute after the last record.

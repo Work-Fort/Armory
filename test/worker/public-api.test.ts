@@ -79,7 +79,7 @@ describe("GET /catalog.json", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     expect(response.headers.get("Cache-Control")).toBe(CACHED);
-    expect(await response.json()).toEqual({ schema_version: 1, updated_at: "2026-12-26T00:00:00Z", apps: [] });
+    expect(await response.json()).toEqual({ schema_version: 1, updated_at: "2026-12-26T00:00:00Z", apps: [], workflows: [] });
   });
 
   it("serves the published apps so that Scope reads all of them", async () => {

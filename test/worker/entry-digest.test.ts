@@ -50,7 +50,7 @@ it("public_answers_match_the_golden_endpoint_samples", async () => {
     env.DB.prepare("UPDATE catalog_meta SET updated_at = ?").bind(updated_at),
   ]);
   expect(await publicAnswers("example-app", icon?.[1]))
-    .toEqual([samples.catalog, samples.list_apps_response, samples.get_app_response]);
+    .toEqual([{ ...samples.catalog, workflows: [] }, samples.list_apps_response, samples.get_app_response]);
 });
 
 it("catalog_and_search_api_emit_and_match_app_tags", async () => {

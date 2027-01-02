@@ -9,7 +9,8 @@ import { deleteDelistedManifests, supersedeUnpublished } from "./release-artifac
 import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
 import { bootstrapAdmins, type User } from "./session";
-import { notPending, selectSubmissions, submission, submissionResponse, type SubmissionRow } from "./submissions";
+import { selectSubmissions, submission, submissionResponse, type SubmissionRow } from "./submissions";
+import { APPS, BLOCKED, decisionRefusal, notOwnerOf, pendingIdsOf, type Decided } from "./submission-rules";
 import { baselinesOf, readComparisons, readSummaries } from "./verification-records";
 import { catalogApp, JSON_TYPE, messageJson, readPaging } from "./wire";
 
@@ -103,40 +104,15 @@ export async function readSubmission(
   return new Response(body, { headers: { "Content-Type": JSON_TYPE } });
 }
 
-const BLOCKED = "s.submitter_github_id IN (SELECT github_user_id FROM blocked_publishers)";
-/** Its parameter is the configured admins as JSON. */
-const NOT_OWNER = `(EXISTS (
-    SELECT 1 FROM apps WHERE apps.id = s.app_id AND apps.owner_github_id <> s.submitter_github_id)
-  AND s.submitter_github_id NOT IN (SELECT github_user_id FROM admins)
-  AND s.submitter_github_id NOT IN (SELECT value FROM json_each(?)))`;
-
+const NOT_OWNER = notOwnerOf(APPS);
 const SELECT_DECIDED = selectSubmissions(`, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner`);
-
-interface DecidedRow extends SubmissionRow {
-  blocked: number;
-  not_owner: number;
-}
-
-/** Why a decision about a revision was refused. */
-function refusal(row: DecidedRow | undefined, revision: number): Response {
-  if (!row) return notFound();
-  if (row.status !== "pending") return notPending();
-  if (row.revision !== revision) {
-    return errorResponse(409, "stale_revision", `the latest revision is ${String(row.revision)}`);
-  }
-  if (row.blocked) return errorResponse(409, "blocked", "the submitter is blocked");
-  return errorResponse(409, "not_owner", "this app belongs to another publisher");
-}
+const pendingIds = (condition: string) => pendingIdsOf(APPS, condition);
 
 /** Raises the catalog's version, which its ETag comes from. */
-const bumpCatalog = (env: Cloudflare.Env, now: string, auditId: string) =>
+export const bumpCatalog = (env: Cloudflare.Env, now: string, auditId: string) =>
   env.DB.prepare(
     `UPDATE catalog_meta SET version = version + 1, updated_at = ? WHERE id = 1 AND ${AUDITED}`,
   ).bind(now, auditId);
-
-/** The IDs of the pending submissions that a condition finds, as SQL for a JSON list. */
-const pendingIds = (condition: string) =>
-  `json((SELECT json_group_array(p.id) FROM submissions AS p WHERE p.status = 'pending' AND ${condition}))`;
 
 /** POST /api/v1/admin/submissions/{id}/approve: publishes the exact revision the admin saw. */
 export async function approveSubmission(
@@ -208,7 +184,7 @@ export async function approveSubmission(
     ],
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind(configured, id),
   );
-  return done && row ? submissionResponse(request, row, admin) : refusal(row as DecidedRow | undefined, revision);
+  return done && row ? submissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, APPS);
 }
 
 /** POST /api/v1/admin/submissions/{id}/reject */
@@ -247,7 +223,7 @@ export async function rejectSubmission(
     ],
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
   );
-  return done && row ? submissionResponse(request, row, admin) : refusal(row as DecidedRow | undefined, revision);
+  return done && row ? submissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, APPS);
 }
 
 /**

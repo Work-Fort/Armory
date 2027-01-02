@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Uploaded icons, until a published app uses them. public-api.ts serves them from then on.
+// Uploaded icons, until a published app or workflow uses them. public-api.ts serves them from then on.
 import { UploadIconResponseSchema } from "@workfort/proto";
 import { readBytes } from "./body";
 import { errorResponse, noStore } from "./responses";
@@ -76,14 +76,17 @@ export async function iconPreview(request: Request, env: Cloudflare.Env): Promis
     : undefined;
 }
 
-/** Deletes the icons that no app or submission uses a day after their last upload. */
+/** Deletes the icons that no app, workflow or submission uses a day after their last upload. */
 export async function deleteUnusedIcons(env: Cloudflare.Env, now = new Date()): Promise<void> {
   await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM icons WHERE created_at < ?1
          AND NOT EXISTS (SELECT 1 FROM icon_uploads AS u WHERE u.sha256 = icons.sha256 AND u.created_at >= ?1)
          AND NOT EXISTS (SELECT 1 FROM apps WHERE apps.icon_sha256 = icons.sha256)
-         AND NOT EXISTS (SELECT 1 FROM submission_revisions AS r WHERE r.icon_sha256 = icons.sha256)`,
+         AND NOT EXISTS (SELECT 1 FROM submission_revisions AS r WHERE r.icon_sha256 = icons.sha256)
+         AND NOT EXISTS (SELECT 1 FROM workflows AS w WHERE w.icon_sha256 = icons.sha256)
+         AND NOT EXISTS (SELECT 1 FROM workflow_submission_revisions AS r WHERE r.icon_sha256 = icons.sha256)
+         AND NOT EXISTS (SELECT 1 FROM workflow_pictures AS p WHERE p.sha256 = icons.sha256)`,
     ).bind(dayAgo(now)),
     env.DB.prepare("DELETE FROM icon_uploads WHERE sha256 NOT IN (SELECT sha256 FROM icons)"),
   ]);
