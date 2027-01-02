@@ -34,7 +34,7 @@ const refuse = (message: string, path = ""): BundleResult => ({ ok: false, error
  * What only the text of the file shows, and JSON.parse hides: nesting that is too deep
  * and keys that are used twice. Anything that isn't JSON is left to JSON.parse.
  */
-function textualProblem(text: string): string | undefined {
+export function textualProblem(text: string): string | undefined {
   const open: (Set<string> | undefined)[] = [];
   const string = /"(?:[^"\\]|\\.)*"/y;
   for (let i = 0; i < text.length; i++) {

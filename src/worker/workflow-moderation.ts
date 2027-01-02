@@ -5,9 +5,10 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import { ListWorkflowReviewsResponseSchema, WorkflowReviewResponseSchema, type WorkflowReviewSchema } from "@workfort/proto";
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
-import { Fields } from "./body";
-import { bumpCatalog, REASON } from "./moderation";
+import { Fields, REASON } from "./body";
+import { bumpCatalog } from "./moderation";
 import { errorResponse, notFound } from "./responses";
+import { currentScanWarnings, insertWaiver, readApproval, scanDetails, scanGate, waivePublished } from "./security-waivers";
 import { bootstrapAdmins, type User } from "./session";
 import { BLOCKED, decisionRefusal, notOwnerOf, pendingIdsOf, WORKFLOWS, type Decided } from "./submission-rules";
 import { readPaging } from "./wire";
@@ -28,16 +29,18 @@ interface ReviewRow extends WorkflowSubmissionRow {
 const REVIEW_COLUMNS = `, w.manifest_json AS published_manifest_json, w.icon_sha256 AS published_icon_sha256,
   w.icon_ext AS published_icon_ext, w.status AS workflow_status, w.delist_reason`;
 const PUBLISHED = "LEFT JOIN workflows AS w ON w.id = s.workflow_id";
-const SELECT_REVIEWS = selectWorkflowSubmissions(REVIEW_COLUMNS, PUBLISHED);
-const SELECT_REVIEW = selectWorkflowSubmissions(
+const selectReviews = (env: Cloudflare.Env) => selectWorkflowSubmissions(env, REVIEW_COLUMNS, PUBLISHED);
+const selectReview = (env: Cloudflare.Env) => selectWorkflowSubmissions(
+  env,
   `${REVIEW_COLUMNS}${BUNDLE_TEXT}, CASE WHEN w.status = 'published' THEN (
      SELECT bundle FROM workflow_bundles WHERE sha256 = w.bundle_sha256) END AS published_bundle`,
   PUBLISHED,
 );
 
-async function review(row: ReviewRow, origin: string) {
+async function review(row: ReviewRow, origin: string, admin: User) {
+  const submission = await workflowSubmission(row, origin, admin);
   const isPublished = row.published_manifest_json !== null && row.workflow_status === "published";
-  const warnings: { code: string; message: string }[] = [];
+  const warnings = [...currentScanWarnings(row, row.status)];
   if (row.workflow_status === "delisted") {
     warnings.push({
       code: "previously_delisted", message: `This workflow was delisted: ${row.delist_reason ?? "no reason was recorded"}`,
@@ -48,7 +51,8 @@ async function review(row: ReviewRow, origin: string) {
     warnings.push({ code: "icon_changed", message: `icon: ${change}` });
   }
   return {
-    submission: await workflowSubmission(row, origin),
+    submission,
+    ...(submission.securityScan && { securityScan: submission.securityScan }),
     ...(isPublished && {
       publishedWorkflow: await catalogWorkflow({
         manifest_json: row.published_manifest_json ?? "", icon_sha256: row.published_icon_sha256, icon_ext: row.published_icon_ext,
@@ -59,7 +63,7 @@ async function review(row: ReviewRow, origin: string) {
 }
 
 /** GET /api/v1/admin/workflow-submissions: the longest waiting first, or the last reviewed first. */
-export async function listWorkflowReviews(request: Request, env: Cloudflare.Env): Promise<Response> {
+export async function listWorkflowReviews(request: Request, env: Cloudflare.Env, admin: User): Promise<Response> {
   const { origin, searchParams } = new URL(request.url);
   const { page, limit, errors } = readPaging(searchParams);
   const status = searchParams.get("status") ?? "pending";
@@ -72,11 +76,11 @@ export async function listWorkflowReviews(request: Request, env: Cloudflare.Env)
   const order = status === "pending" ? "s.created_at, s.id" : "s.reviewed_at DESC, s.id";
   const [count, rows] = await env.DB.batch([
     env.DB.prepare("SELECT count(*) AS total FROM workflow_submissions WHERE status = ?").bind(status),
-    env.DB.prepare(`${SELECT_REVIEWS} WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?`)
+    env.DB.prepare(`${selectReviews(env)} WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(status, limit, (page - 1) * limit),
   ]);
   return messageResponse(ListWorkflowReviewsResponseSchema, {
-    items: await Promise.all(((rows?.results ?? []) as ReviewRow[]).map((row) => review(row, origin))),
+    items: await Promise.all(((rows?.results ?? []) as ReviewRow[]).map((row) => review(row, origin, admin))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
@@ -84,23 +88,24 @@ export async function listWorkflowReviews(request: Request, env: Cloudflare.Env)
 }
 
 /** GET /api/v1/admin/workflow-submissions/{id} */
-export async function readWorkflowReview(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
-  const row = await env.DB.prepare(`${SELECT_REVIEW} WHERE s.id = ?`)
+export async function readWorkflowReview(request: Request, env: Cloudflare.Env, admin: User, id: string): Promise<Response> {
+  const row = await env.DB.prepare(`${selectReview(env)} WHERE s.id = ?`)
     .bind(id)
     .first<ReviewRow & { bundle: string | null; published_bundle: string | null }>();
   if (!row) return notFound();
   return messageResponse(WorkflowReviewResponseSchema, {
-    review: await review(row, new URL(request.url).origin),
+    review: await review(row, new URL(request.url).origin, admin),
     ...(row.bundle !== null && { bundle: row.bundle }),
     ...(row.published_bundle !== null && { publishedBundle: row.published_bundle }),
   });
 }
 
 const NOT_OWNER = notOwnerOf(WORKFLOWS);
-const VERSION_TAKEN = `EXISTS (SELECT 1 FROM workflow_submission_revisions AS r
+export const VERSION_TAKEN = `EXISTS (SELECT 1 FROM workflow_submission_revisions AS r
   WHERE r.submission_id = s.id AND r.revision_number = s.latest_revision
     AND ${versionTaken("s.workflow_id", "r.manifest_json ->> '$.version'", "r.bundle_sha256")})`;
-const SELECT_DECIDED = selectWorkflowSubmissions(
+const selectDecided = (env: Cloudflare.Env) => selectWorkflowSubmissions(
+  env,
   `, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner, ${VERSION_TAKEN} AS version_taken`,
 );
 const pendingIds = (condition: string) => pendingIdsOf(WORKFLOWS, condition);
@@ -120,62 +125,94 @@ function refused(row: unknown, revision: number): Response {
     : decisionRefusal(decided, revision, WORKFLOWS);
 }
 
-/** POST /api/v1/admin/workflow-submissions/{id}/approve: publishes the exact revision the admin saw. */
-export async function approveWorkflow(request: Request, env: Cloudflare.Env, admin: User, id: string): Promise<Response> {
-  const fields = await Fields.read(request, ["revision", "note"]);
-  if (fields instanceof Response) return fields;
-  const revision = fields.positiveInteger("revision");
-  const note = fields.optionalText("note", REASON);
-  const invalid = fields.refusal();
-  if (invalid) return invalid;
+/** The changes that publish a revision, as publishApp. */
+export const publishWorkflow = (
+  env: Cloudflare.Env,
+  now: string,
+  { id, revision, reviewer, note }: { id: string; revision: number; reviewer: number | null; note: string | null },
+  auditId: string,
+): D1PreparedStatement[] => [
+  env.DB.prepare(
+    `UPDATE workflow_submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
+  ).bind(reviewer, now, note, now, id, auditId),
+  // An older one, such as an admin's, could bring an old version back.
+  env.DB.prepare(
+    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = 'Another submission for this workflow was approved.', updated_at = ?
+     WHERE workflow_id = (SELECT workflow_id FROM workflow_submissions WHERE id = ?) AND status = 'pending'
+       AND ${AUDITED}`,
+  ).bind(reviewer, now, now, id, auditId),
+  // An update keeps the owner, whoever submitted it.
+  env.DB.prepare(
+    `INSERT INTO workflows (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+       description, icon_sha256, icon_ext, bundle_sha256, status, published_revision_id, created_at, updated_at)
+     SELECT s.workflow_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
+       r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
+       r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, r.bundle_sha256, 'published', r.id, ?, ?
+     FROM workflow_submissions AS s JOIN workflow_submission_revisions AS r ON r.submission_id = s.id
+     WHERE s.id = ? AND r.revision_number = ? AND ${AUDITED}
+     ON CONFLICT (id) DO UPDATE SET manifest_json = excluded.manifest_json, category = excluded.category,
+       label = excluded.label, tagline = excluded.tagline, description = excluded.description,
+       icon_sha256 = excluded.icon_sha256, icon_ext = excluded.icon_ext, bundle_sha256 = excluded.bundle_sha256,
+       status = excluded.status, published_revision_id = excluded.published_revision_id,
+       updated_at = excluded.updated_at, delist_reason = NULL`,
+  ).bind(now, now, id, revision, auditId),
+  bumpCatalog(env, now, auditId),
+];
 
-  const now = new Date().toISOString();
+/** The changes that reject a submission. */
+export const closeWorkflow = (
+  env: Cloudflare.Env,
+  now: string,
+  { id, reviewer, reason }: { id: string; reviewer: number | null; reason: string },
+  auditId: string,
+): D1PreparedStatement[] => [
+  env.DB.prepare(
+    `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
+  ).bind(reviewer, now, reason, now, id, auditId),
+];
+
+/** More of an audit entry about the submission `s` that is published. */
+export const PUBLISHED_WORKFLOW =
+  `${SUBMITTED}, 'rejected_submissions', ${pendingIds("p.workflow_id = s.workflow_id AND p.id <> s.id")}`;
+
+/** POST /api/v1/admin/workflow-submissions/{id}/approve: as approveSubmission. */
+export async function approveWorkflow(request: Request, env: Cloudflare.Env, admin: User, id: string): Promise<Response> {
+  const approval = await readApproval(request);
+  if (approval instanceof Response) return approval;
+  const { revision, note, securityWaiverReason: waiver } = approval;
+
+  const date = new Date();
+  const now = date.toISOString();
+  const gate = await scanGate(env, WORKFLOWS, date, { id, revision, waiver });
   const configured = JSON.stringify(bootstrapAdmins(env));
+  const select = env.DB.prepare(
+    `${selectWorkflowSubmissions(env, `, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner, ${VERSION_TAKEN} AS version_taken${gate.columns}`)} WHERE s.id = ?`,
+  ).bind(configured, id);
   const { done, row } = await audited(
     env, admin, now,
     {
       action: "approve",
       targetType: "workflow_submission",
       targetId: id,
-      details: { revision, note },
-      storedDetails: `json_object(${SUBMITTED},
-        'rejected_submissions', ${pendingIds("p.workflow_id = s.workflow_id AND p.id <> s.id")})`,
-      when: `FROM workflow_submissions AS s WHERE s.id = ? AND s.status = 'pending' AND s.latest_revision = ?
+      details: { revision, note, security_waiver_reason: waiver },
+      storedDetails: `json_object(${PUBLISHED_WORKFLOW}, ${scanDetails(WORKFLOWS, env)})`,
+      when: `FROM workflow_submissions AS s WHERE s.id = ? AND s.latest_revision = ? AND ${gate.when}
         AND NOT ${BLOCKED} AND NOT ${NOT_OWNER} AND NOT ${VERSION_TAKEN}`,
       values: [id, revision, configured],
     },
     (auditId) => [
-      env.DB.prepare(
-        `UPDATE workflow_submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(admin.id, now, note ?? null, now, id, auditId),
-      // An older one, such as an admin's, could bring an old version back.
-      env.DB.prepare(
-        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = 'Another submission for this workflow was approved.', updated_at = ?
-         WHERE workflow_id = (SELECT workflow_id FROM workflow_submissions WHERE id = ?) AND status = 'pending'
-           AND ${AUDITED}`,
-      ).bind(admin.id, now, now, id, auditId),
-      // An update keeps the owner, whoever submitted it.
-      env.DB.prepare(
-        `INSERT INTO workflows (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
-           description, icon_sha256, icon_ext, bundle_sha256, status, published_revision_id, created_at, updated_at)
-         SELECT s.workflow_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
-           r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
-           r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, r.bundle_sha256, 'published', r.id, ?, ?
-         FROM workflow_submissions AS s JOIN workflow_submission_revisions AS r ON r.submission_id = s.id
-         WHERE s.id = ? AND r.revision_number = ? AND ${AUDITED}
-         ON CONFLICT (id) DO UPDATE SET manifest_json = excluded.manifest_json, category = excluded.category,
-           label = excluded.label, tagline = excluded.tagline, description = excluded.description,
-           icon_sha256 = excluded.icon_sha256, icon_ext = excluded.icon_ext, bundle_sha256 = excluded.bundle_sha256,
-           status = excluded.status, published_revision_id = excluded.published_revision_id,
-           updated_at = excluded.updated_at, delist_reason = NULL`,
-      ).bind(now, now, id, revision, auditId),
-      bumpCatalog(env, now, auditId),
+      ...(waiver === undefined ? [] : [insertWaiver(env, WORKFLOWS, now, id, waiver, auditId)]),
+      ...publishWorkflow(env, now, { id, revision, reviewer: admin.id, note: note ?? null }, auditId),
     ],
-    env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind(configured, id),
+    select,
   );
-  return done && row ? workflowSubmissionResponse(request, row) : refused(row, revision);
+  const waived = !done && waiver !== undefined && (await waivePublished(env, WORKFLOWS, admin, now, { id, revision, reason: waiver }));
+  return (done || waived) && row
+    ? workflowSubmissionResponse(request, row, admin)
+    : (gate.refusal(row) ?? refused(row, revision));
 }
 
 /** POST /api/v1/admin/workflow-submissions/{id}/reject */
@@ -199,15 +236,10 @@ export async function rejectWorkflow(request: Request, env: Cloudflare.Env, admi
       when: "FROM workflow_submissions AS s WHERE s.id = ? AND s.status = 'pending' AND s.latest_revision = ?",
       values: [id, revision],
     },
-    (auditId) => [
-      env.DB.prepare(
-        `UPDATE workflow_submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(admin.id, now, reason, now, id, auditId),
-    ],
-    env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
+    (auditId) => closeWorkflow(env, now, { id, reviewer: admin.id, reason }, auditId),
+    env.DB.prepare(`${selectDecided(env)} WHERE s.id = ?`).bind("[]", id),
   );
-  return done && row ? workflowSubmissionResponse(request, row) : decisionRefusal(row as Decided | undefined, revision, WORKFLOWS);
+  return done && row ? workflowSubmissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, WORKFLOWS);
 }
 
 /**

@@ -14,14 +14,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface Kind {
   noun: "app" | "workflow";
   submissions: string;
+  /** Their revisions. */
+  revisions: string;
+  /** What the audit log calls a submission. */
+  target: "submission" | "workflow_submission";
   /** The published ones. */
   entries: string;
   /** The column of the submissions with the ID of the entry. */
   key: string;
 }
 
-export const APPS: Kind = { noun: "app", submissions: "submissions", entries: "apps", key: "app_id" };
-export const WORKFLOWS: Kind = { noun: "workflow", submissions: "workflow_submissions", entries: "workflows", key: "workflow_id" };
+export const APPS: Kind = { noun: "app", submissions: "submissions", revisions: "submission_revisions", target: "submission", entries: "apps", key: "app_id" };
+export const WORKFLOWS: Kind = {
+  noun: "workflow", submissions: "workflow_submissions", revisions: "workflow_submission_revisions", target: "workflow_submission",
+  entries: "workflows", key: "workflow_id",
+};
+
+/** The ID of the latest revision of a submission `s`, as SQL. */
+export const latestRevision = ({ revisions }: Kind) =>
+  `(SELECT lr.id FROM ${revisions} AS lr WHERE lr.submission_id = s.id AND lr.revision_number = s.latest_revision)`;
 
 export const notPending = () => errorResponse(409, "not_pending", "the submission is no longer pending");
 export const notOwner = ({ noun }: Kind) => errorResponse(403, "not_owner", `this ${noun} belongs to another publisher`);

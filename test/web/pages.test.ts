@@ -221,10 +221,10 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
   const page = await detailOf({ tags: ["notes", "productivity", "agents", "notes"], min_scope_version: "0.80.0", min_voidable_ui: "0.40.0" });
   const box = page.querySelector("aside > void-panel");
   expect(textsOf(box, "dt")).toEqual([
-    "Version", "Made by", "License", "Links", "Tags",
+    "Security check", "Version", "Made by", "License", "Links", "Tags",
     "Published by", "Platforms", "WorkFort checks", "Needs", "Image", "Updated",
   ]);
-  const values = [...(box?.querySelectorAll("dd") ?? [])];
+  const values = [...(box?.querySelectorAll("dd") ?? [])].slice(1);
   expect(values.slice(0, 3).map((value) => value.textContent)).toEqual(["0.1.0", "Example Org", "Apache-2.0"]);
   expect([...(values[3]?.querySelectorAll("a") ?? [])].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Code", "https://github.com/example-org/example-app"], ["Documentation", "https://example.org/docs"],
@@ -237,7 +237,7 @@ it("detail_page_facts_box_matches_approved_order_labels_and_tags", async () => {
   // Without the optional facts and tags.
   const plain = await detailOf({ min_scope_version: undefined, min_voidable_ui: undefined });
   expect(textsOf(plain, "aside dt")).toEqual([
-    "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "WorkFort checks", "Image", "Updated",
+    "Security check", "Version", "Made by", "License", "Links", "Tags", "Published by", "Platforms", "WorkFort checks", "Image", "Updated",
   ]);
   expect(textsOf(plain, "aside .tags void-badge")).toEqual(["productivity"]);
   document.body.replaceChildren();
@@ -314,7 +314,9 @@ it("submission_and_delisted_states_render_void_state", async () => {
 
   serve(() => [200, { items: Object.keys(colors).map(submission), total: 3, page: 1, limit: 25 }]);
   const mine = show("armory-mine");
-  for (const [status, color] of Object.entries(colors)) await state(mine, status, color);
+  // To its publisher, a submission says how its review went.
+  const results: Record<string, string> = { pending: "Not finished yet", approved: "Passed", rejected: "Not accepted" };
+  for (const [status, color] of Object.entries(colors)) await state(mine, results[status] ?? "", color);
 
   for (const [status, color] of Object.entries(colors)) {
     serve(() => [200, { review: { submission: submission(status), warnings: [] } }]);

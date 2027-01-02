@@ -5,6 +5,8 @@
 // passes here is never dropped by Scope or refused at install.
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { CatalogAppSchema, type CatalogApp } from "@workfort/proto";
+import { isPrivateHost } from "./private-hosts";
+import { isSecretName, secretProblem } from "./secrets";
 
 export interface ManifestError {
   /** Where the problem is, such as "container.volumes[0].name". Empty for the manifest itself. */
@@ -90,8 +92,23 @@ export function httpsUrl(value: string): string | undefined {
   if (!/^https:\/\/[^\s\\/?#][^\s\\]*$/.test(value) || !URL.canParse(value)) {
     return "must be an absolute https:// URL";
   }
-  const { username, password } = new URL(value);
-  return username || password ? "must not contain a user name or password" : undefined;
+  const { username, password, hostname } = new URL(value);
+  if (username || password) return "must not contain a user name or password";
+  return isPrivateHost(hostname) ? "must not lead to a private or local address" : undefined;
+}
+
+/** A scanner and every fort pull the image, so its registry must not be a host inside their network. */
+function imageProblem(value: string): string | undefined {
+  if (!IMAGE.test(value)) {
+    return 'must be pinned as "<repo>:<tag>@sha256:<64 lowercase hex characters>", with a version tag other than "latest"';
+  }
+  const [first = "", ...path] = value.split("/");
+  // Docker's rule for whether the first part is a registry or already the path.
+  if (path.length === 0 || !/[.:]|^localhost$/i.test(first)) return undefined;
+  const registry = `https://${first}`;
+  return !URL.canParse(registry) || isPrivateHost(new URL(registry).hostname)
+    ? "must not be in a registry at a private or local address"
+    : undefined;
 }
 
 function healthPath(value: string): string | undefined {
@@ -145,7 +162,8 @@ export class Checker {
     const value = obj[key];
     const at = join(path, key);
     if (value === undefined && rule.optional) return undefined;
-    const problem = value === undefined ? "is required" : textProblem(value, rule);
+    const problem =
+      value === undefined ? "is required" : (textProblem(value, rule) ?? secretProblem(value as string));
     if (problem !== undefined) {
       this.fail(at, problem);
       return undefined;
@@ -254,6 +272,11 @@ function checkEnv(c: Checker, container: Obj): void {
     }
     if (env.secret === true && env.default !== undefined) {
       c.fail(`${path}.default`, "is not allowed on a secret variable");
+    } else if (
+      name !== undefined && isSecretName(name) && typeof env.default === "string" &&
+      env.default.replace(PLACEHOLDERS, "").trim() !== ""
+    ) {
+      c.fail(`${path}.default`, "is not allowed on a variable that holds a password, key or token");
     } else if (env.default !== "") {
       c.text(env, "default", path, {
         max: 1024,
@@ -273,10 +296,7 @@ function checkContainer(c: Checker, app: Obj): void {
   if (!container) return;
   c.text(container, "image", "container", {
     max: 512,
-    check: (value) =>
-      IMAGE.test(value)
-        ? undefined
-        : 'must be pinned as "<repo>:<tag>@sha256:<64 lowercase hex characters>", with a version tag other than "latest"',
+    check: imageProblem,
   });
 
   const platforms = c.list(container, "platforms", "container", 16);

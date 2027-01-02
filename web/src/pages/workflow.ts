@@ -4,6 +4,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { GetCatalogWorkflowResponseSchema, type CatalogWorkflow, type WorkflowBundle } from "@workfort/proto";
 import { ApiError, call } from "../lib/api";
 import { tagBadge } from "../lib/overflow";
+import { checkAlert, checkFacts, checkFindings, pausedText } from "../lib/security-check";
 import { orderTags } from "../lib/tags";
 import { backLink, empty, failure, loading, outsideLink, View } from "../lib/view";
 import { abilitiesOf, abilitySummary, instructionCount, instructionsOf, loadBundle, needsOf } from "../lib/workflow";
@@ -110,8 +111,9 @@ export class WorkflowPage extends View<State> {
             </div>
           </div>
         </void-page-head>
+        ${checkAlert(workflow.securityScan)}
         <div class="detail">
-          <div class="detail-main">${this.withBundle((bundle) => html`
+          <div class="detail-main">${checkFindings(workflow.securityScan, this.state.bundle?.steps.map(({ name }) => name))}${this.withBundle((bundle) => html`
             ${bundle.previewScreens.length > 0 ? html`<armory-workflow-preview .bundle=${bundle}></armory-workflow-preview>` : nothing}
             ${rows(workflow.id, bundle)}`)}
           </div>
@@ -120,7 +122,9 @@ export class WorkflowPage extends View<State> {
             <void-panel>
               <void-panel-header><void-panel-title>Add to your Fort</void-panel-title></void-panel-header>
               <void-panel-body>
-                <p class="install-text">In WorkFort, open Apps, then Workflows.</p>
+                ${workflow.securityScan?.installsPaused
+                  ? pausedText()
+                  : html`<p class="install-text">In WorkFort, open Apps, then Workflows.</p>`}
               </void-panel-body>
             </void-panel>
           </aside>
@@ -159,7 +163,7 @@ function facts(workflow: CatalogWorkflow, bundle: WorkflowBundle | undefined) {
       <void-panel-body>
         <void-description-list class="facts">
           <dl>
-            ${fact("Security check", html`<span class="muted" data-check>Not checked yet</span>`)}
+            ${checkFacts(workflow.securityScan)}
             ${fact("Version", version)}
             ${author ? fact("Made by", author.url ? outsideLink(author.url, author.name) : author.name) : nothing}
             ${fact("License", license)}

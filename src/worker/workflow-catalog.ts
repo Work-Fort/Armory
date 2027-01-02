@@ -7,6 +7,7 @@ import {
 } from "@workfort/proto";
 import { CACHE_CONTROL, json, listPublished } from "./listing";
 import { notFound } from "./responses";
+import { readScan, scanColumn, type ScanRow } from "./security-records";
 import { JSON_TYPE } from "./wire";
 import { workflowDigest } from "./workflow-manifest";
 
@@ -16,14 +17,20 @@ export interface WorkflowRow {
   icon_ext: string | null;
 }
 
-interface ListedRow extends WorkflowRow {
+/** With the scan of exactly the published revision. */
+export type PublishedWorkflowRow = WorkflowRow & ScanRow;
+
+interface ListedRow extends PublishedWorkflowRow {
   owner_github_login: string;
   created_at: string;
   updated_at: string;
 }
 
-const COLUMNS =
-  "workflows.manifest_json, workflows.icon_sha256, workflows.icon_ext, workflows.owner_github_login, workflows.created_at, workflows.updated_at";
+const publishedColumns = (env: Cloudflare.Env) =>
+  `workflows.manifest_json, workflows.icon_sha256, workflows.icon_ext,
+   ${scanColumn("workflows.published_revision_id", env)} AS security_scan`;
+const listedColumns = (env: Cloudflare.Env) =>
+  `${publishedColumns(env)}, workflows.owner_github_login, workflows.created_at, workflows.updated_at`;
 
 const hexOf = (digest: string) => digest.replace("sha256:", "");
 
@@ -40,11 +47,19 @@ export async function catalogWorkflow(row: WorkflowRow, origin: string): Promise
   return workflow;
 }
 
-export const SELECT_PUBLISHED_WORKFLOWS =
-  "SELECT manifest_json, icon_sha256, icon_ext FROM workflows WHERE status = 'published' ORDER BY id";
+export const selectPublishedWorkflows = (env: Cloudflare.Env) =>
+  `SELECT ${publishedColumns(env)} FROM workflows WHERE status = 'published' ORDER BY id`;
+
+/** A published workflow as the public sees it. */
+export async function publishedWorkflow(row: PublishedWorkflowRow, origin: string): Promise<CatalogWorkflow> {
+  const workflow = await catalogWorkflow(row, origin);
+  const scan = readScan(row);
+  if (scan) workflow.securityScan = scan;
+  return workflow;
+}
 
 const listed = async (row: ListedRow, origin: string) => ({
-  workflow: await catalogWorkflow(row, origin),
+  workflow: await publishedWorkflow(row, origin),
   ownerLogin: row.owner_github_login,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -52,7 +67,7 @@ const listed = async (row: ListedRow, origin: string) => ({
 
 /** GET /api/v1/workflows */
 export const listWorkflows = (url: URL, request: Request, env: Cloudflare.Env, ctx: ExecutionContext) =>
-  listPublished<ListedRow>("workflows", COLUMNS, url, request, env, ctx, async ({ rows, ...page }) =>
+  listPublished<ListedRow>("workflows", listedColumns(env), url, request, env, ctx, async ({ rows, ...page }) =>
     json(ListCatalogWorkflowsResponseSchema, {
       ...page,
       items: await Promise.all(rows.map((row) => listed(row, url.origin))),
@@ -60,7 +75,7 @@ export const listWorkflows = (url: URL, request: Request, env: Cloudflare.Env, c
 
 /** GET /api/v1/workflows/{id} */
 export async function workflowDetail(env: Cloudflare.Env, origin: string, id: string): Promise<Response> {
-  const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM workflows WHERE id = ? AND status = 'published'`)
+  const row = await env.DB.prepare(`SELECT ${listedColumns(env)} FROM workflows WHERE id = ? AND status = 'published'`)
     .bind(id)
     .first<ListedRow>();
   return row ? json(GetCatalogWorkflowResponseSchema, { workflow: await listed(row, origin) }) : notFound();

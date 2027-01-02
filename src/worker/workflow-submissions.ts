@@ -9,11 +9,13 @@ import {
 import { readJson } from "./body";
 import type { ManifestError } from "./manifest";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
+import { readScan, scanColumn, type ScanRow } from "./security-records";
 import { requirePublisher, type User } from "./session";
 import {
   ALLOWED, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
   tooManyRevisions, WORKFLOWS, type Checks,
 } from "./submission-rules";
+import { mayRead, resultsOwnerOf } from "./verification-reads";
 import { JSON_TYPE, messageJson, readPaging, sha256Hex } from "./wire";
 import { readBundle } from "./workflow-bundle";
 import { catalogWorkflow, type WorkflowRow } from "./workflow-catalog";
@@ -25,7 +27,7 @@ const BODY_MAX = 1536 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
 const CHECKS = checksOf(WORKFLOWS);
 
-export interface WorkflowSubmissionRow extends WorkflowRow {
+export interface WorkflowSubmissionRow extends WorkflowRow, ScanRow {
   id: string;
   status: string;
   revision: number;
@@ -36,13 +38,15 @@ export interface WorkflowSubmissionRow extends WorkflowRow {
   submitter_github_id: number;
   submitter_github_login: string;
   bundle_sha256: string;
+  /** Who may read the scan besides the admins. */
+  results_owner: number;
 }
 
 /** Selects submissions, as `s`, with their latest revision, as `r`. */
-export const selectWorkflowSubmissions = (columns = "", joins = "") => `
+export const selectWorkflowSubmissions = (env: Cloudflare.Env, columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
     s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.bundle_sha256, r.icon_sha256, r.icon_ext,
-    r.note${columns}
+    r.note, ${resultsOwnerOf(WORKFLOWS)} AS results_owner, ${scanColumn("r.id", env)} AS security_scan${columns}
   FROM workflow_submissions AS s
   JOIN workflow_submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
   ${joins}`;
@@ -50,33 +54,36 @@ export const selectWorkflowSubmissions = (columns = "", joins = "") => `
 /** The exact text of the bundle of a row, for selects of one submission only: it can have 512 KiB. */
 export const BUNDLE_TEXT = ", (SELECT bundle FROM workflow_bundles WHERE sha256 = r.bundle_sha256) AS bundle";
 
-const SELECT_SUBMISSIONS = selectWorkflowSubmissions();
-const SELECT_WITH_BUNDLE = selectWorkflowSubmissions(BUNDLE_TEXT);
 
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
-  env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
+  env.DB.prepare(`${selectWorkflowSubmissions(env)} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
 
 export const messageResponse = <Desc extends DescMessage>(schema: Desc, message: MessageInitShape<Desc>, status = 200) =>
   new Response(messageJson(schema, message), { status, headers: { "Content-Type": JSON_TYPE } });
 
-export const workflowSubmission = async (row: WorkflowSubmissionRow, origin: string) => ({
-  id: row.id,
-  status: row.status,
-  revision: row.revision,
-  workflow: await catalogWorkflow(row, origin),
-  ...(row.note !== null && { note: row.note }),
-  ...(row.review_note !== null && { reviewNote: row.review_note }),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  submitterGithubId: BigInt(row.submitter_github_id),
-  submitterGithubLogin: row.submitter_github_login,
-  ...(row.icon_sha256 !== null && { iconSha256: row.icon_sha256 }),
-}) satisfies MessageInitShape<typeof WorkflowSubmissionSchema>;
+/** A submission as `reader` may see it, as in submissions.ts. */
+export async function workflowSubmission({ security_scan, ...row }: WorkflowSubmissionRow, origin: string, reader: User) {
+  const securityScan = mayRead(reader, row.results_owner) ? readScan({ security_scan }) : undefined;
+  return {
+    id: row.id,
+    status: row.status,
+    revision: row.revision,
+    workflow: await catalogWorkflow(row, origin),
+    ...(row.note !== null && { note: row.note }),
+    ...(row.review_note !== null && { reviewNote: row.review_note }),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    submitterGithubId: BigInt(row.submitter_github_id),
+    submitterGithubLogin: row.submitter_github_login,
+    ...(row.icon_sha256 !== null && { iconSha256: row.icon_sha256 }),
+    ...(securityScan && { securityScan }),
+  } satisfies MessageInitShape<typeof WorkflowSubmissionSchema>;
+}
 
-export async function workflowSubmissionResponse(request: Request, row: unknown, status = 200): Promise<Response> {
+export async function workflowSubmissionResponse(request: Request, row: unknown, reader: User, status = 200): Promise<Response> {
   const { bundle, ...stored } = row as WorkflowSubmissionRow & { bundle?: string | null };
   return messageResponse(WorkflowSubmissionResponseSchema, {
-    submission: await workflowSubmission(stored, new URL(request.url).origin),
+    submission: await workflowSubmission(stored, new URL(request.url).origin, reader),
     ...(typeof bundle === "string" && { bundle }),
   }, status);
 }
@@ -252,7 +259,7 @@ export async function createWorkflowSubmission(request: Request, env: Cloudflare
     selectOwn(env, id, user),
   ]);
   if (results[1]?.meta.changes !== 1) return refusal(results[0]?.results[0] as Checks, WORKFLOWS);
-  return workflowSubmissionResponse(request, results.at(-1)?.results[0], 201);
+  return workflowSubmissionResponse(request, results.at(-1)?.results[0], user, 201);
 }
 
 /** PUT /api/v1/workflow-submissions/{id}: adds a revision. Earlier ones are never changed. */
@@ -284,7 +291,7 @@ export async function updateWorkflowSubmission(request: Request, env: Cloudflare
   ]);
   const row = results.at(-1)?.results[0] as WorkflowSubmissionRow | undefined;
   if (!row) return notFound();
-  if (results.at(-2)?.meta.changes === 1) return workflowSubmissionResponse(request, row);
+  if (results.at(-2)?.meta.changes === 1) return workflowSubmissionResponse(request, row, user);
   if (row.status !== "pending") return notPending();
   if (draft.expectedRevision !== null && draft.expectedRevision !== row.revision) return staleRevision(row.revision);
   return row.revision >= REVISIONS_MAX ? tooManyRevisions() : notOwner(WORKFLOWS);
@@ -303,16 +310,16 @@ export async function withdrawWorkflowSubmission(request: Request, env: Cloudfla
   ]);
   const row = current?.results[0];
   if (!row) return notFound();
-  return updated?.meta.changes === 1 ? workflowSubmissionResponse(request, row) : notPending();
+  return updated?.meta.changes === 1 ? workflowSubmissionResponse(request, row, user) : notPending();
 }
 
 /** GET /api/v1/workflow-submissions/{id}: for the submitter and admins. */
 export async function getWorkflowSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
-  const row = await env.DB.prepare(`${SELECT_WITH_BUNDLE} WHERE s.id = ?`).bind(id).first<WorkflowSubmissionRow>();
+  const row = await env.DB.prepare(`${selectWorkflowSubmissions(env, BUNDLE_TEXT)} WHERE s.id = ?`).bind(id).first<WorkflowSubmissionRow>();
   return row && (row.submitter_github_id === user.id || user.isAdmin)
-    ? workflowSubmissionResponse(request, row)
+    ? workflowSubmissionResponse(request, row, user)
     : notFound();
 }
 
@@ -328,11 +335,11 @@ export async function listMyWorkflowSubmissions(request: Request, env: Cloudflar
   const [count, rows] = await env.DB.batch([
     env.DB.prepare("SELECT count(*) AS total FROM workflow_submissions WHERE submitter_github_id = ?").bind(user.id),
     env.DB.prepare(
-      `${SELECT_SUBMISSIONS} WHERE s.submitter_github_id = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
+      `${selectWorkflowSubmissions(env)} WHERE s.submitter_github_id = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
     ).bind(user.id, limit, (page - 1) * limit),
   ]);
   return messageResponse(ListMyWorkflowSubmissionsResponseSchema, {
-    items: await Promise.all(((rows?.results ?? []) as WorkflowSubmissionRow[]).map((row) => workflowSubmission(row, origin))),
+    items: await Promise.all(((rows?.results ?? []) as WorkflowSubmissionRow[]).map((row) => workflowSubmission(row, origin, user))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,

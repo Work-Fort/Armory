@@ -7,6 +7,7 @@ import {
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
 import { tagBadge } from "../lib/overflow";
+import { checkAlert, checkFacts, checkFindings, pausedText } from "../lib/security-check";
 import { orderTags } from "../lib/tags";
 import {
   appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeState, outsideLink, valueOf, View,
@@ -72,8 +73,10 @@ export class DetailPage extends View<DetailState> {
             </div>
           </div>
         </void-page-head>
+        ${checkAlert(app.securityScan)}
         <div class="detail">
           <div class="detail-main">
+            ${checkFindings(app.securityScan)}
             <void-section>
               <void-section-head><h2>About</h2></void-section-head>
               <p class="prewrap">${app.description}</p>
@@ -119,6 +122,7 @@ function facts(app: CatalogApp, detail: AppDetail) {
       <void-panel-body>
         <void-description-list class="facts">
           <dl>
+            ${checkFacts(app.securityScan)}
             ${fact("Version", app.version)}
             ${author ? fact("Made by", author.url ? outsideLink(author.url, author.name) : author.name) : nothing}
             ${fact("License", app.license)}
@@ -198,6 +202,14 @@ export class InstallPanel extends View<InstallState> {
 
   protected override render() {
     const { app } = this;
+    // Without the files for another host too: they would be a way around the pause.
+    if (app.securityScan?.installsPaused) {
+      return html`
+        <void-section gap="stack">
+          <void-section-head><h2>Install in WorkFort</h2></void-section-head>
+          ${pausedText()}
+        </void-section>`;
+    }
     const { inputs, revealed } = this.state;
     const problems = inputProblems(app, inputs);
     const open = Object.keys(problems).length;

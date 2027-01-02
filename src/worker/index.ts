@@ -5,6 +5,7 @@ import { publicApi } from "./public-api";
 import { privateApi } from "./private-api";
 import { deleteDelistedManifests, deleteExpiredObjects, releaseArtifactsApi } from "./release-artifacts";
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
+import { securityScansApi } from "./security-scans";
 import { verificationsApi } from "./verifications";
 import { deleteUnusedBundles } from "./workflow-submissions";
 
@@ -31,6 +32,7 @@ async function route(
 
   const response =
     (await verificationsApi(request, env)) ??
+    (await securityScansApi(request, env)) ??
     (await releaseArtifactsApi(request, env)) ??
     (await privateApi(request, env));
   if (response) return response;

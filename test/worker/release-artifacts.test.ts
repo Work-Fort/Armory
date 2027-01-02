@@ -11,6 +11,7 @@ import { deleteExpiredObjects, RELEASE_ARTIFACTS_PATH } from "../../src/worker/r
 import { sha256Hex } from "../../src/worker/wire";
 import { exampleManifest } from "../fixtures/example-app";
 import { send, signIn, type SendOptions } from "./client";
+import { addScan } from "./scans";
 import { publicAnswers, publicDigests } from "./public";
 
 const BASE = "https://artifacts.example.org/v1";
@@ -121,7 +122,10 @@ async function submit(name: string, image: Image, version?: string) {
 }
 const admin = (path: string, json: unknown, more: Partial<Cloudflare.Env> = {}) =>
   send(`/api/v1/admin/${path}`, { method: "POST", token: root, json, bindings: { ...bindings, ...more } });
-const approve = (id: string) => jsonOf(admin(`submissions/${id}/approve`, { revision: 1 }), 200);
+const approve = async (id: string) => {
+  await addScan(id);
+  return jsonOf(admin(`submissions/${id}/approve`, { revision: 1 }), 200);
+};
 const reject = (id: string) => jsonOf(admin(`submissions/${id}/reject`, { revision: 1, reason: "no" }), 200);
 const delist = (name: string, more?: Partial<Cloudflare.Env>) =>
   jsonOf(admin(`apps/${name}/delist`, { reason: "unsafe" }, more), 204);

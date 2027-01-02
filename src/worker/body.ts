@@ -5,6 +5,9 @@ import { errorResponse, type ProblemErrorInit } from "./responses";
 
 const JSON_MAX = 64 * 1024;
 
+/** For reasons and notes. */
+export const REASON = { max: 1000, multiline: true } as const;
+
 /**
  * The bytes of the request's body that arrive, whatever Content-Length says. Returns
  * nothing, and reads no further, as soon as there are more than `max`.

@@ -4,19 +4,20 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { ListAdminsResponseSchema, ListAuditLogResponseSchema, ListBlockedPublishersResponseSchema } from "@workfort/proto";
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
-import { Fields } from "./body";
+import { Fields, REASON } from "./body";
 import { APP_NAME, APP_NAME_MAX } from "./manifest";
 import {
   approveSubmission,
   delistApp,
   listSubmissions,
   readSubmission,
-  REASON,
   rejectSubmission,
   transferApp,
 } from "./moderation";
 import { errorResponse, notFound } from "./responses";
 import { bootstrapAdmins, type User } from "./session";
+import { readSubmissionScan } from "./security-waivers";
+import { APPS, WORKFLOWS } from "./submission-rules";
 import { listRegressions, listVerificationsAsAdmin } from "./verification-reads";
 import { JSON_TYPE, messageJson, readPaging } from "./wire";
 import {
@@ -33,7 +34,7 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     case "submissions":
       return readable((request, env) => listSubmissions(request, env, admin));
     case "workflow-submissions":
-      return readable(listWorkflowReviews);
+      return readable((request, env) => listWorkflowReviews(request, env, admin));
     case "verifications/regressions":
       return readable(listRegressions);
     case "admins":
@@ -48,18 +49,20 @@ export function adminRoute(path: string, admin: User): Partial<Record<string, Ha
     const remove = users === "admins" ? removeAdmin : unblockPublisher;
     return { DELETE: (_request, env) => remove(env, admin, Number(user)) };
   }
-  const [, id, decision] = /^submissions\/([\w-]{1,64})(?:\/(approve|reject|verifications))?$/.exec(path) ?? [];
+  const [, id, decision] = /^submissions\/([\w-]{1,64})(?:\/(approve|reject|verifications|security-scan))?$/.exec(path) ?? [];
   if (id !== undefined) {
     if (decision === undefined) return readable((request, env) => readSubmission(request, env, admin, id));
     if (decision === "verifications") {
       return readable((request, env) => listVerificationsAsAdmin(request, env, admin, id));
     }
+    if (decision === "security-scan") return readable((_request, env) => readSubmissionScan(env, APPS, id));
     const decide = decision === "approve" ? approveSubmission : rejectSubmission;
     return { POST: (request, env) => decide(request, env, admin, id) };
   }
-  const [, workflow, verdict] = /^workflow-submissions\/([\w-]{1,64})(?:\/(approve|reject))?$/.exec(path) ?? [];
+  const [, workflow, verdict] = /^workflow-submissions\/([\w-]{1,64})(?:\/(approve|reject|security-scan))?$/.exec(path) ?? [];
   if (workflow !== undefined) {
-    if (verdict === undefined) return readable((request, env) => readWorkflowReview(request, env, workflow));
+    if (verdict === undefined) return readable((request, env) => readWorkflowReview(request, env, admin, workflow));
+    if (verdict === "security-scan") return readable((_request, env) => readSubmissionScan(env, WORKFLOWS, workflow));
     const decide = verdict === "approve" ? approveWorkflow : rejectWorkflow;
     return { POST: (request, env) => decide(request, env, admin, workflow) };
   }

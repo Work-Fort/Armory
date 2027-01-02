@@ -93,11 +93,12 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 |---|---|
 | `GET submissions?status=&page=&limit=` | The review queue: `pending` (default), `approved` or `rejected` |
 | `GET submissions/{id}` | One submission, with the published app and warnings |
-| `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending |
+| `POST submissions/{id}/approve`, `POST submissions/{id}/reject` | Decides about one exact revision. 409 if it is not the latest or no longer pending. An approval needs a current security scan, or it gets a 409 `security_scan_required`. If that scan failed, it also needs `security_waiver_reason`, or it gets a 409 `security_waiver_required`. With that reason, an admin can also approve what the automated review rejected, and an approval of what is already published only makes the exception |
 | `POST apps/{id}/delist` | Takes an app out of the catalog and rejects its pending submissions. Its name stays with its owner |
 | `POST apps/{id}/transfer-owner` | Gives an app to another publisher and rejects the old owner's pending submissions |
 | `GET workflow-submissions`, `GET workflow-submissions/{id}`, `POST workflow-submissions/{id}/approve`, `.../reject` | The same for workflows |
 | `POST workflows/{id}/delist`, `POST workflows/{id}/transfer-owner` | The same for a published workflow |
+| `GET submissions/{id}/security-scan`, `GET workflow-submissions/{id}/security-scan` | The current security scan of the latest revision, or 404. It is also the `security_scan` of a submission and its review |
 | `GET submissions/{id}/verifications?revision=&shell_channel=&page=&limit=` | The verification results of a submission |
 | `GET verifications/regressions?shell_version=&page=&limit=` | Published apps that passed in a stable Scope and no longer do in a candidate. `not_compared` counts the platform builds without a matching stable result |
 | `GET`, `POST admins`, `DELETE admins/{github_user_id}` | Further admins. Any admin may add or remove admins, and those in `ADMIN_GITHUB_IDS` can't be removed |
@@ -105,8 +106,27 @@ Under `/api/v1/admin/`, with the same rules as the publisher API. Every request 
 | `GET audit-log?page=&limit=` | Every admin action, newest first |
 
 - **Every change** goes through `audited` in `src/worker/audit.ts`. It writes the audit entry and the change in one transaction, and neither without the other.
-- **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`, and those about verifications, one for each platform: `verification_missing`, `verification_failed`, `verification_inconclusive` and `candidate_regression`.
+- **Warnings** (`src/worker/review.ts`) also tell what an update changes: `image_changed`, `env_changed`, `volumes_changed` and `icon_changed`. The others are `registry_owner_mismatch` and `previously_delisted`, and those about verifications, one for each platform: `verification_missing`, `verification_failed`, `verification_inconclusive` and `candidate_regression`. Those about security scans are `security_scan_failed`, `security_scan_inconclusive` and `security_installs_paused`.
 - **A user in a request** needs both `github_user_id` and `github_login`. Armory asks GitHub whether they belong together, so a mistyped ID is refused. So is an organization, because it can't sign in.
+
+## Security scans
+
+`POST /api/v1/security-scans` takes the report of a security scan of an app or a workflow from the service that coordinated it. The bodies, the checks and their order are in `workfort/armory/v1/security_scan.proto` of [Proto](https://github.com/Work-Fort/Proto). The limits, the bound evidence and retries are those of the verification API.
+
+- **Access** needs `Authorization: Bearer <token>` with one of `SECURITY_SCAN_INGEST_TOKENS`. No session counts, and neither does a token for verifications. The job that scans must never have the token.
+- **Reports** (`src/worker/security-report.ts`) name a policy by its version. Armory works out the status itself from that policy, and refuses a report that claims another one or is about another entry or other content than the revision.
+- **Records** in `security_scan_records` are append-only. The current one of a revision is the greatest by policy, scanner, database and scan time, never the last that arrived.
+- **The catalog** has the current scan of the published revision as `security_scan`, which is not in `entry_digest`. Without one, the entry has not been scanned. A critical finding without an exception sets `installs_paused`, writes `pause_installs` to the audit log and shows the admins a warning. Nothing is removed.
+- **Exceptions** are in `security_waivers`, which is append-only too. One counts for an exact `entry_digest` and the critical and high findings that it was made for. Its reason is public.
+- **Publishing** always needs a current scan, also when an admin approves (`scanGate` in `src/worker/security-waivers.ts`): one that finished, is about the exact `entry_digest`, has bound evidence, is by the newest trusted policy and is at most 30 days old. An exception replaces none of that. It only counts for a scan that `failed`.
+
+After each stored scan or verification, `src/worker/automated-review.ts` decides about the pending submission:
+
+- **Publishes** it if the scan is `passed` or `advisories`, with all needed checks done and no critical or high finding. The scan must also have bound evidence, the newest trusted policy and an age of at most 30 days. An app also needs a `passed` verification in a stable Scope of exactly the scanned image, for each of its platforms. An entry that an admin delisted never comes back this way.
+- **Rejects** it if there is a critical or high finding without an exception. The review note says what was found and what to do.
+- **Leaves** everything else pending.
+
+Its audit entries have `decision_source: "automated_review"`, the actor ID 0, and the IDs of the results.
 
 ## Verification API
 
@@ -222,6 +242,11 @@ Verification has its own, set the same way:
 
   `endpoint` is only the origin, without the bucket. `region` may be left out, and is then `auto`.
 - `VERIFICATION_TRUSTED_SUITES_JSON` (optional): a JSON array of further `MicrofrontendVerificationSuite` objects. If it is not valid, new reports get a 503.
+
+Security scans have their own too:
+
+- `SECURITY_SCAN_INGEST_TOKENS`: the accepted bearer tokens, separated by commas. Use others than for verifications. Without any, every request is refused.
+- `SECURITY_SCAN_POLICIES_JSON` (optional): a JSON object with further policies by their version, beside the built-in `1.0.0`. Each has `blocks`, the severities that fail a scan, and `needs`, the checks for each kind of target. If it is not valid, new reports get a 503.
 
 Release artifacts have their own too, all optional:
 

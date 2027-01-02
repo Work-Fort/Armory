@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleManifest } from "../fixtures/example-app";
 import { addAdmin, block, ORIGIN, send, signIn, type SendOptions } from "./client";
+import { addScan } from "./scans";
 
 const ADMIN = "/api/v1/admin";
 const ROOT = 100;
@@ -87,7 +88,11 @@ const submit = (token: string, app = manifest(), more: object = {}) =>
   submissionOf(call(token, "POST", "/api/v1/submissions", { app, ...more }), 201);
 const edit = (token: string, id: string, app: unknown) =>
   submissionOf(call(token, "PUT", `/api/v1/submissions/${id}`, { app }));
-const approve = (id: string, revision = 1, token = root) => post(`/submissions/${id}/approve`, { revision }, token);
+/** Approves what has a clean scan. */
+const approve = async (id: string, revision = 1, token = root) => {
+  await addScan(id);
+  return post(`/submissions/${id}/approve`, { revision }, token);
+};
 const reject = (id: string, revision = 1) => post(`/submissions/${id}/reject`, { revision, reason: "no" });
 const publish = async (token: string, app = manifest()) => {
   const { id } = await submit(token, app);
@@ -214,6 +219,7 @@ describe("approving", () => {
     const alice = await signIn(1, "alice");
     const { id } = await submit(alice);
     expect(await live()).toMatchObject({ apps: [], found: [] });
+    await addScan(id);
     const answer = await submissionOf(post(`/submissions/${id}/approve`, { revision: 1, note: "Nice" }));
     expect(answer).toMatchObject({ id, status: "approved", revision: 1, review_note: "Nice" });
     expect(await app()).toMatchObject({
@@ -236,7 +242,7 @@ describe("approving", () => {
         target_id: id,
         details: {
           revision: 1, note: "Nice", app_id: "slate", submitter_github_id: "1", submitter_github_login: "alice",
-          rejected_submissions: [],
+          rejected_submissions: [], security_scan_id: expect.stringMatching(/^scan_/) as string,
         },
       },
     ]);
@@ -259,7 +265,9 @@ describe("approving", () => {
 
   it("happens once when two admins approve together", async () => {
     const { id } = await submit(await signIn(1));
-    const answers = await Promise.all([approve(id), approve(id), reject(id)]);
+    await addScan(id);
+    const now = () => post(`/submissions/${id}/approve`, { revision: 1 });
+    const answers = await Promise.all([now(), now(), reject(id)]);
     expect(answers.map(({ status }) => status).sort()).toEqual([200, 409, 409]);
     expect(await log()).toHaveLength(1);
   });

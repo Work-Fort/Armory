@@ -3,13 +3,13 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
 import {
-  ApproveSubmissionRequestSchema, CatalogWorkflowSchema, ListCatalogWorkflowsResponseSchema, ListWorkflowReviewsResponseSchema,
+  CatalogWorkflowSchema, ListCatalogWorkflowsResponseSchema, ListWorkflowReviewsResponseSchema,
   RejectSubmissionRequestSchema, toWireJson, WorkflowReviewResponseSchema, WorkflowSubmissionResponseSchema,
   type CatalogWorkflow, type ListWorkflowReviewsResponse, type WorkflowBundle, type WorkflowReviewResponse,
 } from "@workfort/proto";
 import { readBundle } from "../../../src/worker/workflow-bundle";
 import { call, query } from "../lib/api";
-import { DecisionView, type Decision, type DecisionState } from "../lib/decision";
+import { approvalJson, DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffJson, type DiffRow } from "../lib/diff";
 import { ListView, type ListState } from "../lib/list-view";
 import { LIMIT, PublishedView, type Published, statusControl, warningPills } from "../lib/moderation";
@@ -130,24 +130,25 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
 
   protected get decided() {
     const submission = this.state.answer?.review?.submission;
-    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin };
+    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin, status: submission.status };
   }
 
   protected readonly load = () =>
     this.attempt(
       async () => {
-        const answer = await call(WorkflowReviewResponseSchema, `${PATH}/${encodeURIComponent(this.submission)}`, { signal: this.signal });
-        this.set({ answer, error: undefined });
+        const path = `${PATH}/${encodeURIComponent(this.submission)}`;
+        const answer = await call(WorkflowReviewResponseSchema, path, { signal: this.signal });
+        this.set({ answer, scan: answer.review?.securityScan, error: undefined });
       },
       (error) => { this.set({ error }); },
     );
 
-  protected async send(decision: Decision, revision: number, message: string): Promise<void> {
+  protected async send(decision: Decision, revision: number, message: string, exception: string): Promise<void> {
     await call(WorkflowSubmissionResponseSchema, `${PATH}/${encodeURIComponent(this.submission)}/${decision}`, {
       method: "POST",
       json: decision === "reject"
         ? toWireJson(RejectSubmissionRequestSchema, create(RejectSubmissionRequestSchema, { revision, reason: message }))
-        : toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, { revision, ...(message ? { note: message } : {}) })),
+        : approvalJson(revision, message, exception),
     });
   }
 
@@ -187,6 +188,8 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
           ${submission.note ? html`<div class="review-note"><strong>Publisher's note</strong><p class="prewrap">${submission.note}</p></div>` : nothing}
           ${submission.reviewNote ? html`<div class="review-note"><strong>Review note</strong><p class="prewrap">${submission.reviewNote}</p></div>` : nothing}
         </void-stack>
+
+        ${this.renderScan()}
 
         ${bundle === undefined
           ? nothing

@@ -74,7 +74,7 @@ const ACCEPTED = [
   app("commands", commands(16)),
   app("commands", [{ name: "c", description: "x".repeat(120), usage: "x".repeat(120) }]),
   image(`example:1@${DIGEST}`),
-  image(`localhost:5000/a/b__c/d-e:v1.0_x@${DIGEST}`),
+  image(`registry.example.com:5000/a/b__c/d-e:v1.0_x@${DIGEST}`),
   image(`ghcr.io/org/app:latest-1@${DIGEST}`),
   container("port", 1),
   container("port", 65535),

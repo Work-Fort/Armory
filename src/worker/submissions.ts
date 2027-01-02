@@ -11,6 +11,7 @@ import { readJson } from "./body";
 import { validateManifest } from "./manifest";
 import { supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, manifestErrors, notFound, type ProblemErrorInit } from "./responses";
+import { readScan, scanColumn, type ScanRow } from "./security-records";
 import { requirePublisher, type User } from "./session";
 import {
   ALLOWED, APPS, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
@@ -22,7 +23,7 @@ import { catalogApp, JSON_TYPE, messageJson, readPaging, type AppRow } from "./w
 
 const CHECKS = checksOf(APPS);
 
-export interface SubmissionRow extends AppRow {
+export interface SubmissionRow extends AppRow, ScanRow {
   id: string;
   status: string;
   revision: number;
@@ -39,20 +40,20 @@ export interface SubmissionRow extends AppRow {
 }
 
 /** Selects submissions, as `s`, with their latest revision, as `r`. */
-export const selectSubmissions = (columns = "", joins = "") => `
+export const selectSubmissions = (env: Cloudflare.Env, columns = "", joins = "") => `
   SELECT s.id, s.status, s.latest_revision AS revision, s.review_note, s.created_at, s.updated_at,
     s.submitter_github_id, s.submitter_github_login, r.manifest_json, r.icon_sha256, r.icon_ext, r.note,
-    ${RESULTS_OWNER} AS results_owner, ${summariesOf("r.id")} AS summaries${columns}
+    ${RESULTS_OWNER} AS results_owner, ${summariesOf("r.id")} AS summaries,
+    ${scanColumn("r.id", env)} AS security_scan${columns}
   FROM submissions AS s
   JOIN submission_revisions AS r ON r.submission_id = s.id AND r.revision_number = s.latest_revision
   ${joins}`;
 
-const SELECT_SUBMISSIONS = selectSubmissions();
 
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
-  env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
+  env.DB.prepare(`${selectSubmissions(env)} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
 
-/** A submission as `reader` may see it: its verifications are left out for others than their owner and admins. */
+/** A submission as `reader` may see it: its verifications and its scan are left out for others than their owner and admins. */
 export const submission = (row: SubmissionRow, origin: string, reader: User) => ({
   id: row.id,
   status: row.status,
@@ -66,6 +67,7 @@ export const submission = (row: SubmissionRow, origin: string, reader: User) => 
   submitterGithubLogin: row.submitter_github_login,
   iconSha256: row.icon_sha256 ?? undefined,
   verifications: mayRead(reader, row.results_owner) ? readSummaries(row.summaries) : [],
+  securityScan: mayRead(reader, row.results_owner) ? readScan(row) : undefined,
 });
 
 export function submissionResponse(request: Request, row: unknown, reader: User, status = 200): Response {
@@ -254,7 +256,7 @@ export async function withdrawSubmission(
 export async function getSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
-  const row = await env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ?`).bind(id).first<SubmissionRow>();
+  const row = await env.DB.prepare(`${selectSubmissions(env)} WHERE s.id = ?`).bind(id).first<SubmissionRow>();
   return row && (row.submitter_github_id === user.id || mayRead(user, row.results_owner))
     ? submissionResponse(request, row, user)
     : notFound();
@@ -273,7 +275,7 @@ export async function listMySubmissions(request: Request, env: Cloudflare.Env): 
     env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE submitter_github_id = ?").bind(user.id),
     env.DB.prepare(
       // The page is chosen first, so that only its rows have their results read.
-      `${SELECT_SUBMISSIONS} WHERE s.id IN (
+      `${selectSubmissions(env)} WHERE s.id IN (
          SELECT id FROM submissions WHERE submitter_github_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?)
        ORDER BY s.created_at DESC, s.id`,
     ).bind(user.id, limit, (page - 1) * limit),

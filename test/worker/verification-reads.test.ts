@@ -20,6 +20,7 @@ import {
 } from "../fixtures/verification-read-vectors";
 import { VECTOR_STORE, vectorSuites } from "../fixtures/verification-vectors";
 import { addAdmin, block, ORIGIN, send, signIn } from "./client";
+import { addScan } from "./scans";
 import { publicDigests } from "./public";
 
 const NOW = "2026-12-29T04:00:00.000Z";
@@ -283,6 +284,7 @@ describe("submissions", () => {
       await addRecord({ ...record(`ver_${id}`), submission_id: id, submission_revision_id: `rev_${id}`, revision: 1 });
     }
     const post = (path: string, token: string, json?: unknown) => send(path, { method: "POST", token, json });
+    await addScan("sub_1");
     expect(await idsOf(post("/api/v1/admin/submissions/sub_1/approve", admin, { revision: 1 }))).toEqual(["ver_sub_1"]);
     expect(await idsOf(post("/api/v1/admin/submissions/sub_2/reject", admin, { revision: 1, reason: "x" }))).toEqual(["ver_sub_2"]);
     // An edit starts without results.
@@ -416,12 +418,13 @@ describe("the catalog", () => {
     const token = await signIn(ADMIN);
     const records = new Map(catalog.steps.flatMap(({ record }) => (record?.id === undefined ? [] : [[record.id, record] as const])));
     let etag = (await open("/catalog.json")).headers.get("ETag");
-    expect(etag).toBe('"6-7"');
+    expect(etag).toBe('"7-7"');
     for (const step of catalog.steps) {
       const before = await meta();
       // An admin acts a minute after the last record.
       if (step.publish ?? step.delist) vi.setSystemTime(Date.now() + 60_000);
       if (step.publish) {
+        await addScan(step.publish.submission_id);
         const path = `/api/v1/admin/submissions/${step.publish.submission_id}/approve`;
         expect((await send(path, { method: "POST", token, json: { revision: 1 } })).status).toBe(200);
       } else if (step.delist) {
