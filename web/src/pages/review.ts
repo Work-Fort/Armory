@@ -256,7 +256,7 @@ export class ReviewPage extends View<State> {
           <void-button color="error" data-reject ?disabled=${busy || !text.trim()} @click=${() => void this.decide("reject")}>
             Reject revision ${revision}
           </void-button>
-          <void-button variant="ghost"><a href=${`/admin/blocked?${block.toString()}`}>Block publisher…</a></void-button>
+          <void-button><a href=${`/admin/blocked?${block.toString()}`}>Block publisher…</a></void-button>
         </void-actions>
       </void-section>`;
   }

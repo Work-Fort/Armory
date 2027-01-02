@@ -194,11 +194,11 @@ importers:
         specifier: ^2.17.0
         version: 2.17.0
       '@voidable/theme':
-        specifier: 0.85.0
-        version: 0.85.0
+        specifier: 0.95.0
+        version: 0.95.0
       '@voidable/ui':
-        specifier: 0.85.0
-        version: 0.85.0(lit@3.3.3)
+        specifier: 0.95.0
+        version: 0.95.0(lit@3.3.3)
       '@workfort/proto':
         specifier: 0.203.0
         version: 0.203.0
@@ -216,8 +216,8 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
       '@voidable/cli':
-        specifier: 0.85.0
-        version: 0.85.0
+        specifier: 0.95.0
+        version: 0.95.0
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -802,16 +802,16 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@voidable/cli@0.85.0':
-    resolution: {integrity: sha512-zjfVU03P8++eEkQy5BhDEsvf2YW6p+1oTj413bIQUoZa3R6jWZE0gNSs6pooq8jxRM6FhOQ0n0fXIwKAbjMIVA==}
+  '@voidable/cli@0.95.0':
+    resolution: {integrity: sha512-TB6wbEp7/VbzA9dY1/aqeiLlng8BwXDR8pWp9BFyGUV4apDcGI6Ll9SwhpBo72muDsF0ux9U9gOtllbsYJaQ0Q==}
     engines: {node: '>=20'}
     hasBin: true
 
-  '@voidable/theme@0.85.0':
-    resolution: {integrity: sha512-8kRZVhCfACva6NYpgBWhxSiAhAsrKIYLCqVIBjfpcGUg0hBKSvUeE+ENiI2GsMjlBjlXH7pm01K3Ir7HZuZEUQ==}
+  '@voidable/theme@0.95.0':
+    resolution: {integrity: sha512-E1h2zXKUHG3vCdorh7KgqdgFubiYdXVDEfEtrYCjH0Ea4CsxmmmSgmsNikSruNgYzqZQ28L4AQMUAtvapyZRXA==}
 
-  '@voidable/ui@0.85.0':
-    resolution: {integrity: sha512-NlN/Bhcj1cCCpzznegwdThL0XI5KwF6GAURNsUHhP+wYfCf6b/aiEo3EmvBA/Rv708crFgx7C2tFCXsQ5Oz5JA==}
+  '@voidable/ui@0.95.0':
+    resolution: {integrity: sha512-cCjG2m2mA+dsVmXu5ZeElBWRBy0rYYgDhu1Rm5I4JAq1tUS+YeDRh4dw9AM7+2y5D7lePFCIMRgGoN8J9UYoGA==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -1818,11 +1818,11 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@voidable/cli@0.85.0': {}
+  '@voidable/cli@0.95.0': {}
 
-  '@voidable/theme@0.85.0': {}
+  '@voidable/theme@0.95.0': {}
 
-  '@voidable/ui@0.85.0(lit@3.3.3)':
+  '@voidable/ui@0.95.0(lit@3.3.3)':
     dependencies:
       lit: 3.3.3
 

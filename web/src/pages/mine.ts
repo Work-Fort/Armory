@@ -55,7 +55,7 @@ export class MinePage extends View<State> {
     const { list, error, page, withdrawing, withdrawError, report } = this.state;
     const close = () => { this.set({ withdrawing: undefined, withdrawError: undefined }); };
     return html`
-      <void-page>
+      <void-page width="column">
         <void-page-head>
           <h1>My submissions</h1>
           <p>The apps you submitted, and what the reviewers said.</p>
@@ -103,7 +103,7 @@ export class MinePage extends View<State> {
                 <li>
                   <span class="pills">
                     <span>${result.platform}</span><span>${result.shellChannel}</span>${outcomeBadge(result.outcome)}
-                    <void-button size="sm" variant="ghost" data-report=${result.id} @click=${() => { this.set({ report: result.id }); }}>View report</void-button>
+                    <void-button size="sm" data-report=${result.id} @click=${() => { this.set({ report: result.id }); }}>View report</void-button>
                   </span>
                   ${result.missingCoverageChecks.length > 0
                     ? html`<div class="muted">${`Not covered: ${coverageLabels(result.missingCoverageChecks)}`}</div>`
@@ -117,7 +117,7 @@ export class MinePage extends View<State> {
             ${pending
               ? html`
                 <void-button size="sm"><a href=${`/submit?edit=${encodeURIComponent(item.id)}`}>Edit</a></void-button>
-                <void-button size="sm" variant="ghost" data-withdraw @click=${() => { this.set({ withdrawing: item }); }}>Withdraw</void-button>`
+                <void-button size="sm" data-withdraw @click=${() => { this.set({ withdrawing: item }); }}>Withdraw</void-button>`
               : html`<void-button size="sm"><a href=${`/submit?from=${encodeURIComponent(item.id)}`}>
                   ${status === "approved" ? "Submit an update" : "Submit again"}</a></void-button>`}
           </void-actions>

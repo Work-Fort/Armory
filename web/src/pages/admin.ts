@@ -33,9 +33,9 @@ const SECTIONS = [
 
 /** Every page under /admin. The server checks each request; this only hides what would be refused. */
 export function adminPage(path: string): TemplateResult {
-  if (!session.known) return html`<void-page>${loading("your account")}</void-page>`;
+  if (!session.known) return html`<void-page width="column">${loading("your account")}</void-page>`;
   if (!session.user?.isAdmin) {
-    return html`<void-page>${empty("Admins only", "This page is for WorkFort Apps admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
+    return html`<void-page width="column">${empty("Admins only", "This page is for WorkFort Apps admins.", session.user ? html`<void-button><a href="/">Browse apps</a></void-button>` : signInButton())}</void-page>`;
   }
   const [, id] = /^\/admin\/submissions\/([\w-]+)$/.exec(path) ?? [];
   const sections = SECTIONS.map(([href, label]) => ({ href, label, current: href === path || (href === "/admin" && id !== undefined) }));
@@ -320,7 +320,7 @@ export class PublishedPage extends ListView<ListAppsResponse, ListState<ListApps
                   ${this.state.delisted.has(app.id)
                     ? statusState("delisted")
                     : html`<void-actions>
-                        <void-button size="sm" variant="ghost" @click=${open("transfer", app)}>Transfer</void-button>
+                        <void-button size="sm" @click=${open("transfer", app)}>Transfer</void-button>
                         <void-button size="sm" color="error" data-delist=${app.id} @click=${open("delist", app)}>Delist</void-button>
                       </void-actions>`}
                 </td>
