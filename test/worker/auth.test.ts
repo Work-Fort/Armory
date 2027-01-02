@@ -33,8 +33,8 @@ afterEach(() => {
 });
 
 /** GET /auth/github, and what the browser takes from it to the callback. */
-async function start(base = ORIGIN) {
-  const response = await send("/auth/github", { bindings, base });
+async function start(base = ORIGIN, query = "") {
+  const response = await send(`/auth/github${query}`, { bindings, base });
   expect(response.status).toBe(302);
   const location = new URL(response.headers.get("Location") ?? "");
   const setCookie = response.headers.get("Set-Cookie") ?? "";
@@ -138,6 +138,51 @@ describe("GET /auth/github/callback", () => {
     expect(kept).not.toContain(GITHUB_TOKEN);
     expect(JSON.stringify(rows)).not.toContain(token);
     expect(await (await send("/api/v1/me", { token })).json()).toMatchObject({ authenticated: true });
+  });
+
+  /** Where a whole sign-in with this return_to ends. */
+  const endsAt = async (returnTo: string) => {
+    const { cookie, setCookie, state, location } = await start(ORIGIN, `?return_to=${returnTo}`);
+    expect(setCookie.length, returnTo).toBeLessThan(4096);
+    expect(location.href, returnTo).not.toContain("return_to");
+    const response = await callback(`code=c&state=${state}`, cookie);
+    expect(response.status, returnTo).toBe(302);
+    return response.headers.get("Location");
+  };
+
+  it("goes back to the page where the sign-in started", async () => {
+    mockGitHub();
+    expect(await endsAt("/submit?from=abc")).toBe("/submit?from=abc");
+    for (const [path, expected = path] of [
+      ["/submit?edit=sub_1&from=abc"],
+      ["/?q=v1.2;a,b&category=media"],
+      ["/apps/hello.world"],
+      ["/?q=100%25&next=https://evil.example"],
+      ["/?q=é", "/?q=%C3%A9"],
+      [`/${"x".repeat(511)}`],
+    ] as const) {
+      expect(await endsAt(encodeURIComponent(path)), path).toBe(expected);
+    }
+  });
+
+  it("never goes to another site", async () => {
+    mockGitHub();
+    for (const path of [
+      "", "submit", "//evil.com", "///evil.com", "https://evil.com", "/\\evil.com", "\\\\evil.com", "javascript:alert(1)",
+      "/.//evil.com", "/x/..//evil.com", "/./\\evil.com", "/\t/evil.com", "/\n/evil.com", "/submit\r\nX-Evil: 1", "/\0", "/\u0085",
+      " //evil.com", `/${"x".repeat(512)}`, `/${"é".repeat(511)}`,
+    ]) {
+      expect(await endsAt(encodeURIComponent(path)), JSON.stringify(path)).toBe("/");
+    }
+  });
+
+  it("checks the path in the cookie again", async () => {
+    mockGitHub();
+    for (const kept of ["//evil.com", "%2F%2Fevil.com", "https%3A%2F%2Fevil.com", "%2F%5Cevil.com", "%2F%0A%2Fevil.com", "%", ""]) {
+      const { cookie, state } = await start();
+      const response = await callback(`code=c&state=${state}`, `${cookie}.${kept}`);
+      expect(response.headers.get("Location"), kept).toBe("/");
+    }
   });
 
   it("refuses a wrong, missing or reused state without asking GitHub", async () => {

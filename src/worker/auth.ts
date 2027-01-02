@@ -18,6 +18,7 @@ import { JSON_TYPE, messageJson } from "./wire";
 const OAUTH_COOKIE = "armory_oauth";
 const OAUTH_SECONDS = 10 * 60;
 const GITHUB_TIMEOUT_MS = 10_000;
+const RETURN_MAX = 512;
 
 const callbackUrl = (request: Request) => `${new URL(request.url).origin}/auth/github/callback`;
 
@@ -29,7 +30,29 @@ async function rateLimited(request: Request, env: Cloudflare.Env): Promise<Respo
 
 const unavailable = () => errorResponse(503, "sign_in_unavailable", "sign-in is not set up");
 
-/** GET /auth/github: sends the browser to GitHub. */
+/** The path of this site to open after the sign-in, or "/" for anything that isn't one. */
+function returnPath(request: Request, path: string | null): string {
+  // One leading slash only: browsers read "//host" and "/\host" as another site.
+  const isPath = (text: string) => text.length <= RETURN_MAX && /^\/(?![/\\])/.test(text);
+  // Browsers drop some control characters, which can join two slashes.
+  if (path === null || !isPath(path) || /[\u0000-\u001f\u007f-\u009f]/.test(path)) return "/";
+  const { origin } = new URL(request.url);
+  const url = new URL(path, origin);
+  // Checked again in the form that is sent: "/.//host" becomes "//host", and other scripts get longer.
+  const normalized = url.pathname + url.search;
+  return url.origin === origin && isPath(normalized) ? normalized : "/";
+}
+
+/** The path as githubSignIn put it in the cookie. */
+function keptPath(request: Request, encoded: string): string {
+  try {
+    return returnPath(request, decodeURIComponent(encoded));
+  } catch {
+    return "/";
+  }
+}
+
+/** GET /auth/github: sends the browser to GitHub. ?return_to= is the path to open afterwards. */
 export async function githubSignIn(request: Request, env: Cloudflare.Env): Promise<Response> {
   const limited = await rateLimited(request, env);
   if (limited) return limited;
@@ -38,6 +61,8 @@ export async function githubSignIn(request: Request, env: Cloudflare.Env): Promi
   const state = randomToken();
   const verifier = randomToken();
   const challenge = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const path = returnPath(request, new URL(request.url).searchParams.get("return_to"));
+  const kept = [state, verifier, ...(path === "/" ? [] : [encodeURIComponent(path)])].join(".");
   // No "scope": the public profile is all Armory needs.
   const query = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID,
@@ -50,7 +75,7 @@ export async function githubSignIn(request: Request, env: Cloudflare.Env): Promi
     status: 302,
     headers: {
       Location: `https://github.com/login/oauth/authorize?${query.toString()}`,
-      "Set-Cookie": setCookie(request, OAUTH_COOKIE, `${state}.${verifier}`, OAUTH_SECONDS),
+      "Set-Cookie": setCookie(request, OAUTH_COOKIE, kept, OAUTH_SECONDS),
     },
   });
 }
@@ -68,7 +93,8 @@ async function finishSignIn(request: Request, env: Cloudflare.Env): Promise<Resp
   if (!clientId || !clientSecret) return unavailable();
 
   const params = new URL(request.url).searchParams;
-  const [state, verifier] = (readCookie(request, OAUTH_COOKIE) ?? "").split(".");
+  // The path comes last because it can contain dots.
+  const [state, verifier, ...path] = (readCookie(request, OAUTH_COOKIE) ?? "").split(".");
   if (!state || !verifier || params.get("state") !== state) {
     return errorResponse(400, "invalid_state", "this sign-in has expired or was not started here");
   }
@@ -85,7 +111,10 @@ async function finishSignIn(request: Request, env: Cloudflare.Env): Promise<Resp
   if (!user) return errorResponse(502, "github_error", "GitHub did not confirm the sign-in");
   return new Response(null, {
     status: 302,
-    headers: { Location: "/", "Set-Cookie": await startSession(request, env, user) },
+    headers: {
+      Location: keptPath(request, path.join(".")),
+      "Set-Cookie": await startSession(request, env, user),
+    },
   });
 }
 

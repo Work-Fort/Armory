@@ -54,7 +54,7 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 
 | Path | Does |
 |---|---|
-| `GET /auth/github`, `GET /auth/github/callback` | Signs in with GitHub, without any scope. The GitHub token is never stored |
+| `GET /auth/github`, `GET /auth/github/callback` | Signs in with GitHub, without any scope, and then opens the path in `?return_to=`, if it is one of this site. The GitHub token is never stored |
 | `POST /auth/logout` | Ends the session |
 | `GET /api/v1/me` | Who is signed in, also when nobody is |
 | `POST /api/v1/submissions` | Submits a new app or an update, as revision 1. At most 5 pending, and 10 in 24 hours |
