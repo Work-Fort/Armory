@@ -20,6 +20,7 @@ import { mayRead, resultsOwnerOf } from "./verification-reads";
 import { JSON_TYPE, messageJson, readPaging, sha256Hex } from "./wire";
 import { readBundle } from "./workflow-bundle";
 import { catalogWorkflow, type WorkflowRow } from "./workflow-catalog";
+import { deleteSentDraft } from "./workflow-handoffs";
 import { validateWorkflow } from "./workflow-manifest";
 import { previewSummary } from "./workflow-summary";
 
@@ -239,7 +240,7 @@ function insertRevision(
   ];
 }
 
-/** POST /api/v1/workflow-submissions */
+/** POST /api/v1/workflow-submissions. ?draft= is the caller's draft that it was made from, which is then deleted. */
 export async function createWorkflowSubmission(request: Request, env: Cloudflare.Env): Promise<Response> {
   const user = await requireVerified(request, env);
   if (user instanceof Response) return user;
@@ -259,6 +260,7 @@ export async function createWorkflowSubmission(request: Request, env: Cloudflare
        SELECT ?6, ?1, ?2, 'pending', 1, ?7, ?7 FROM (${CHECKS}) WHERE ${ALLOWED}`,
     ).bind(...checked, id, now.toISOString()),
     ...insertRevision(env, draft, now.toISOString(), "s.id = ?", [id], "1"),
+    deleteSentDraft(env, new URL(request.url).searchParams.get("draft"), user.id, id),
     selectOwn(env, id, user),
   ]);
   if (results[1]?.meta.changes !== 1) return refusal(results[0]?.results[0] as Checks, WORKFLOWS);
@@ -300,14 +302,14 @@ export async function updateWorkflowSubmission(request: Request, env: Cloudflare
   return row.revision >= REVISIONS_MAX ? tooManyRevisions() : notOwner(WORKFLOWS);
 }
 
-/** POST /api/v1/workflow-submissions/{id}/withdraw */
+/** POST /api/v1/workflow-submissions/{id}/withdraw: until it is published, so also after it was rejected. */
 export async function withdrawWorkflowSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
   const [updated, current] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE workflow_submissions SET status = 'withdrawn', updated_at = ?
-       WHERE id = ? AND submitter_account = ? AND status = 'pending'`,
+       WHERE id = ? AND submitter_account = ? AND status IN ('pending', 'rejected')`,
     ).bind(new Date().toISOString(), id, user.id),
     selectOwn(env, id, user),
   ]);
@@ -316,14 +318,13 @@ export async function withdrawWorkflowSubmission(request: Request, env: Cloudfla
   return updated?.meta.changes === 1 ? workflowSubmissionResponse(request, row, user) : notPending();
 }
 
-/** GET /api/v1/workflow-submissions/{id}: for the submitter and admins. */
+/** GET /api/v1/workflow-submissions/{id}: for the submitter only. Admins have their own route. */
 export async function getWorkflowSubmission(request: Request, env: Cloudflare.Env, id: string): Promise<Response> {
   const user = await requirePublisher(request, env);
   if (user instanceof Response) return user;
-  const row = await env.DB.prepare(`${selectWorkflowSubmissions(env, BUNDLE_TEXT)} WHERE s.id = ?`).bind(id).first<WorkflowSubmissionRow>();
-  return row && (row.submitter_account === user.id || user.isAdmin)
-    ? workflowSubmissionResponse(request, row, user)
-    : notFound();
+  const row = await env.DB.prepare(`${selectWorkflowSubmissions(env, BUNDLE_TEXT)} WHERE s.id = ? AND s.submitter_account = ?`)
+    .bind(id, user.id).first<WorkflowSubmissionRow>();
+  return row ? workflowSubmissionResponse(request, row, user) : notFound();
 }
 
 /** GET /api/v1/workflow-submissions/mine: the caller's submissions, newest first. */

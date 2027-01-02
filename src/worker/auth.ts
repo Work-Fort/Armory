@@ -2,7 +2,7 @@
 // Sign-in with an account of the configured OpenID Connect issuer.
 import { MeResponseSchema } from "@workfort/proto";
 import { githubOf, identityOf, storeAccount } from "./accounts";
-import { discover, oidcClient, profileOf } from "./oidc";
+import { discover, oidcClient, profileOf, type Provider } from "./oidc";
 import { errorResponse } from "./responses";
 import {
   base64Url,
@@ -10,14 +10,19 @@ import {
   endSession,
   randomToken,
   readCookie,
+  requirePublisher,
   setCookie,
   startSession,
 } from "./session";
 import { JSON_TYPE, messageJson } from "./wire";
+import { bindDraft, bindHandoff, claimAtSignIn, handoffGone, readToken } from "./workflow-handoffs";
 
 const SIGN_IN_COOKIE = "armory_sign_in";
 const SIGN_IN_SECONDS = 10 * 60;
 const RETURN_MAX = 512;
+
+/** The page that takes a handoff. */
+const SHARE_PAGE = "/submit-workflow";
 
 const callbackUrl = (request: Request) => `${new URL(request.url).origin}/auth/callback`;
 
@@ -52,8 +57,20 @@ function keptPath(request: Request, encoded: string): string {
   }
 }
 
-/** GET /auth/login: sends the browser to the issuer. ?return_to= is the path to open afterwards. */
-export async function signIn(request: Request, env: Cloudflare.Env): Promise<Response> {
+interface Started {
+  /** Names this sign-in. Only the browser that has the cookie can finish it. */
+  state: string;
+  location: string;
+  cookie: string;
+}
+
+/** Prepares a sign-in, after which the browser opens `path`. */
+async function prepare(
+  request: Request,
+  env: Cloudflare.Env,
+  path: string,
+  promptOf?: (provider: Provider) => string,
+): Promise<Started | Response> {
   const limited = await rateLimited(request, env);
   if (limited) return limited;
   const client = oidcClient(env);
@@ -63,7 +80,6 @@ export async function signIn(request: Request, env: Cloudflare.Env): Promise<Res
 
   const [state, verifier, nonce] = [randomToken(), randomToken(), randomToken()];
   const challenge = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  const path = returnPath(request, new URL(request.url).searchParams.get("return_to"));
   const kept = [state, verifier, nonce, ...(path === "/" ? [] : [encodeURIComponent(path)])].join(".");
   // The endpoint can have a query of its own.
   const location = new URL(provider.authorizationEndpoint);
@@ -76,11 +92,42 @@ export async function signIn(request: Request, env: Cloudflare.Env): Promise<Res
     nonce,
     code_challenge: base64Url(new Uint8Array(challenge)),
     code_challenge_method: "S256",
+    ...(promptOf && { prompt: promptOf(provider) }),
   })) location.searchParams.set(name, value);
-  return new Response(null, {
-    status: 302,
-    headers: { Location: location.href, "Set-Cookie": setCookie(request, SIGN_IN_COOKIE, kept, SIGN_IN_SECONDS) },
-  });
+  return { state, location: location.href, cookie: setCookie(request, SIGN_IN_COOKIE, kept, SIGN_IN_SECONDS) };
+}
+
+const startedResponse = (status: 201 | 302, { location, cookie }: Started) =>
+  new Response(null, { status, headers: { Location: location, "Set-Cookie": cookie } });
+
+/** GET /auth/login: sends the browser to the issuer. ?return_to= is the path to open afterwards. */
+export async function signIn(request: Request, env: Cloudflare.Env): Promise<Response> {
+  const started = await prepare(request, env, returnPath(request, new URL(request.url).searchParams.get("return_to")));
+  return started instanceof Response ? started : startedResponse(302, started);
+}
+
+/**
+ * POST /auth/login: starts a sign-in that takes a workflow along, and keeps that in D1 meanwhile.
+ * Without a query, the body is a ClaimWorkflowHandoffRequest. With ?draft=, the caller gives
+ * that draft of theirs to the account that signs in. The web app opens the Location itself,
+ * because a form may not lead to another site (form-action in the Content-Security-Policy).
+ */
+export async function startSignIn(request: Request, env: Cloudflare.Env): Promise<Response> {
+  const draft = new URL(request.url).searchParams.get("draft");
+  if (draft !== null) {
+    const user = await requirePublisher(request, env);
+    if (user instanceof Response) return user;
+    const started = await prepare(
+      request, env, returnPath(request, `${SHARE_PAGE}?draft=${encodeURIComponent(draft)}`), ({ switchPrompt }) => switchPrompt,
+    );
+    if (started instanceof Response) return started;
+    return (await bindDraft(env, draft, user.id, started.state)) ? startedResponse(201, started) : handoffGone();
+  }
+  const token = await readToken(request);
+  if (token instanceof Response) return token;
+  const started = await prepare(request, env, `${SHARE_PAGE}?handoff=ended`);
+  if (started instanceof Response) return started;
+  return (await bindHandoff(env, token, started.state)) ? startedResponse(201, started) : handoffGone();
 }
 
 /** GET /auth/callback: the issuer sends the browser back here. */
@@ -111,11 +158,14 @@ async function finishSignIn(request: Request, env: Cloudflare.Env): Promise<Resp
   const provider = await discover(client.issuer);
   const profile = provider && (await profileOf(client, provider, { code, redirectUri: callbackUrl(request), verifier, nonce }));
   if (!profile) return unconfirmed();
+  const account = await storeAccount(env, profile);
+  const kept = keptPath(request, path.join("."));
+  const claimed = kept.startsWith(SHARE_PAGE) ? await claimAtSignIn(env, state, account.id) : undefined;
   return new Response(null, {
     status: 302,
     headers: {
-      Location: keptPath(request, path.join(".")),
-      "Set-Cookie": await startSession(request, env, await storeAccount(env, profile)),
+      Location: claimed === undefined ? kept : `${SHARE_PAGE}?draft=${claimed}`,
+      "Set-Cookie": await startSession(request, env, account),
     },
   });
 }

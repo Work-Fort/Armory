@@ -9,6 +9,7 @@ import { deleteDelistedManifests, deleteExpiredObjects, releaseArtifactsApi } fr
 import { errorResponse, methodNotAllowed, notFound, withSecurityHeaders } from "./responses";
 import { securityScansApi } from "./security-scans";
 import { verificationsApi } from "./verifications";
+import { deleteEndedHandoffs, handoffApi } from "./workflow-handoffs";
 import { deleteUnusedBundles } from "./workflow-submissions";
 
 /** Paths that are never the SPA's. Keep run_worker_first in wrangler.toml in step. */
@@ -30,6 +31,9 @@ async function route(
     }
     return health(env);
   }
+
+  const handoff = await handoffApi(request, env);
+  if (handoff) return handoff;
 
   const open = await publicApi(request, env, ctx);
   // Its 404 is also the answer to everybody who may not see an unpublished icon.
@@ -66,6 +70,7 @@ export default {
     // None may keep the others from running.
     const results = await Promise.allSettled([
       deleteUnusedIcons(env), deleteDelistedManifests(env), deleteExpiredObjects(env), deleteUnusedBundles(env),
+      deleteEndedHandoffs(env),
       // Also if it fails: older mail can wait for it.
       updateAllAdvisories(env).finally(() => deliverAdvisories(env, MAIL_PER_RUN)),
     ]);

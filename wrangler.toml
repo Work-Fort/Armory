@@ -25,7 +25,8 @@ binding = "ARTIFACTS_BUCKET"
 bucket_name = "armory-artifacts-dev"
 
 # Every hour, deletes unused icons (src/worker/icons.ts), unused bundles of workflows
-# (src/worker/workflow-submissions.ts), the manifests of delisted
+# (src/worker/workflow-submissions.ts), ended handoffs of workflows and their drafts
+# (src/worker/workflow-handoffs.ts), the manifests of delisted
 # releases that could not be deleted at once, and the artifacts that only releases
 # have that were superseded or delisted 30 days ago (src/worker/release-artifacts.ts). It also
 # brings the advisories up to date (src/worker/advisories.ts) and sends the mail that waits.
@@ -68,3 +69,9 @@ simple = { limit = 120, period = 60 }
 name = "SIGN_IN_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 30, period = 60 }
+
+# Flood guard on POST /api/v1/workflow-handoffs, which needs no sign-in and stores up to 512 KiB.
+[[env.production.ratelimits]]
+name = "HANDOFF_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }

@@ -2,10 +2,12 @@
 // The parts of a workflow in words, for its own pages and for its review.
 import { html, nothing, svg, type TemplateResult } from "lit";
 import type { WorkflowBundle } from "@workfort/proto";
-import { abilitiesOf, instructionsOf, stepsOf, type StepAction } from "./workflow";
+import { abilitiesOf, abilitySummary, instructionCount, instructionsOf, stepsOf, type StepAction } from "./workflow";
+import "./workflow-preview";
 
 const PATHS = {
   steps: svg`<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />`,
+  screen: svg`<path d="M4 5h16v11H4zM9 20h6M12 16v4" />`,
   shield: svg`<path d="M12 3 5 5.5V11c0 4.5 2.9 8 7 10 4.1-2 7-5.5 7-10V5.5L12 3Zm-3 9 2.2 2.2L15.3 10" />`,
   agent: svg`<path d="M12 4v4M7 8h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2ZM2.5 12v3M21.5 12v3M9.5 12.5v1M14.5 12.5v1" />`,
   chat: svg`<path d="M12 4a8 8 0 0 1 0 16 8.5 8.5 0 0 1-3.5-.7L4 20.5l1.3-4A8 8 0 0 1 12 4Z" />`,
@@ -73,3 +75,53 @@ export const stepList = (bundle: WorkflowBundle): TemplateResult => html`
       </div>
     </li>`)}
   </ol>`;
+
+/** A part of a workflow on a page of its own. */
+export interface ViewPart {
+  title: string;
+  text?: string;
+  render: (bundle: WorkflowBundle) => TemplateResult;
+}
+
+const PARTS = {
+  screens: {
+    title: "Screens", icon: "screen",
+    render: (bundle) => html`<armory-workflow-preview .bundle=${bundle}></armory-workflow-preview>`,
+    summary: ({ previewScreens: { length } }) =>
+      length === 0 ? "" : `${String(length)} ${length === 1 ? "screen" : "screens"} with example data`,
+  },
+  steps: { title: "Steps", icon: "steps", render: stepList, summary: ({ steps }) => steps.map(({ name }) => name).join(", ") },
+  permissions: {
+    title: "What it may do", icon: "shield", text: "Nothing starts until you set it up.", render: abilityList,
+    summary: (bundle) => abilitySummary(abilitiesOf(bundle)),
+  },
+  instructions: {
+    title: "What agents are told", icon: "agent", render: instructionList,
+    summary: (bundle) => {
+      const { length } = instructionsOf(bundle);
+      return length === 0 ? "" : instructionCount(length);
+    },
+  },
+} satisfies Record<string, ViewPart & { icon: keyof typeof PATHS; summary: (bundle: WorkflowBundle) => string }>;
+
+export type PartName = keyof typeof PARTS;
+export const ALL_PARTS: readonly PartName[] = ["screens", "steps", "permissions", "instructions"];
+
+/** The part with this name, or undefined for any other text. */
+export const partOf = (name: string): ViewPart | undefined => (Object.hasOwn(PARTS, name) ? PARTS[name as PartName] : undefined);
+/** The same for the page of a published workflow, which shows its screens itself. */
+export const listOf = (name: string): ViewPart | undefined => (name === "screens" ? undefined : partOf(name));
+
+/** The links to the parts, in one box. A part without anything in it is left out. */
+export const partRows = (bundle: WorkflowBundle, names: readonly PartName[], hrefOf: (name: PartName) => string): TemplateResult => html`
+  <ul class="rows">${names.map((name) => {
+    const { title, icon, summary } = PARTS[name];
+    const text = summary(bundle);
+    return text === "" ? nothing : html`
+      <li><a href=${hrefOf(name)} data-row=${name}>
+        ${sign(icon)}
+        <span><strong>${title}</strong><span class="muted">${text}</span></span>
+        ${sign("next")}
+      </a></li>`;
+  })}
+  </ul>`;

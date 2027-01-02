@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // The page of one workflow, and its three lists: the steps, what it may do and what agents are told.
-import { html, nothing, type TemplateResult } from "lit";
+import { html, nothing } from "lit";
 import { GetCatalogWorkflowResponseSchema, type CatalogWorkflow, type WorkflowBundle } from "@workfort/proto";
 import { ApiError, call } from "../lib/api";
 import { tagBadge } from "../lib/overflow";
 import { checkAlert, checkFacts, checkFindings, pausedText } from "../lib/security-check";
 import { orderTags } from "../lib/tags";
 import { backLink, empty, failure, loading, outsideLink, View } from "../lib/view";
-import { abilitiesOf, abilitySummary, instructionCount, instructionsOf, loadBundle, needsOf } from "../lib/workflow";
+import { loadBundle, needsOf } from "../lib/workflow";
 import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
-import { abilityList, instructionList, sign, stepList } from "../lib/workflow-views";
+import { listOf, partRows, type ViewPart } from "../lib/workflow-views";
 
 interface State {
   workflow?: CatalogWorkflow;
@@ -21,17 +21,11 @@ interface State {
   missing?: boolean;
 }
 
-const LISTS: Record<string, { title: string; text?: string; render: (bundle: WorkflowBundle) => TemplateResult }> = {
-  steps: { title: "Steps", render: stepList },
-  permissions: { title: "What it may do", text: "Nothing starts until you set it up.", render: abilityList },
-  instructions: { title: "What agents are told", render: instructionList },
-};
-
 export class WorkflowPage extends View<State> {
   static override properties = { workflow: {}, list: {} };
   /** The ID of the workflow. */
   declare workflow: string;
-  /** A key of LISTS, or "" for the page itself. */
+  /** One of its lists, or "" for the page itself. */
   declare list: string;
   protected state: State = {};
 
@@ -63,7 +57,7 @@ export class WorkflowPage extends View<State> {
 
   protected override updated(): void {
     const { workflow } = this.state;
-    const list = LISTS[this.list];
+    const list = listOf(this.list);
     if (workflow) document.title = `${list ? `${list.title} | ` : ""}${workflow.label} | WorkFort Apps`;
   }
 
@@ -75,7 +69,7 @@ export class WorkflowPage extends View<State> {
     }
     if (error !== undefined) return html`<void-page width="column">${failure(error, () => void this.load())}</void-page>`;
     if (!workflow) return html`<void-page width="column">${loading("the workflow")}</void-page>`;
-    const list = LISTS[this.list];
+    const list = listOf(this.list);
     return list ? this.renderSubView(workflow, list) : this.renderPage(workflow);
   }
 
@@ -86,7 +80,7 @@ export class WorkflowPage extends View<State> {
     return bundle ? show(bundle) : loading("the workflow");
   }
 
-  private renderSubView(workflow: CatalogWorkflow, { title, text, render }: (typeof LISTS)[string]) {
+  private renderSubView(workflow: CatalogWorkflow, { title, text, render }: ViewPart) {
     return html`
       <void-page width="full">
         <void-page-head>
@@ -115,7 +109,7 @@ export class WorkflowPage extends View<State> {
         <div class="detail">
           <div class="detail-main">${checkFindings(workflow.securityScan, this.state.bundle?.steps.map(({ name }) => name))}${this.withBundle((bundle) => html`
             ${bundle.previewScreens.length > 0 ? html`<armory-workflow-preview .bundle=${bundle}></armory-workflow-preview>` : nothing}
-            ${rows(workflow.id, bundle)}`)}
+            ${partRows(bundle, ["steps", "permissions", "instructions"], (name) => `/workflows/${workflow.id}/${name}`)}`)}
           </div>
           <aside class="detail-side">
             ${facts(workflow, this.state.bundle)}
@@ -131,23 +125,6 @@ export class WorkflowPage extends View<State> {
         </div>
       </void-page>`;
   }
-}
-
-/** The links to the three lists. A list without anything in it is left out. */
-function rows(id: string, bundle: WorkflowBundle) {
-  const row = (name: string, icon: Parameters<typeof sign>[0], text: string) => text === "" ? nothing : html`
-    <li><a href=${`/workflows/${id}/${name}`} data-row=${name}>
-      ${sign(icon)}
-      <span><strong>${LISTS[name]?.title}</strong><span class="muted">${text}</span></span>
-      ${sign("next")}
-    </a></li>`;
-  const count = instructionsOf(bundle).length;
-  return html`
-    <ul class="rows">
-      ${row("steps", "steps", bundle.steps.map(({ name }) => name).join(", "))}
-      ${row("permissions", "shield", abilitySummary(abilitiesOf(bundle)))}
-      ${row("instructions", "agent", count === 0 ? "" : instructionCount(count))}
-    </ul>`;
 }
 
 function facts(workflow: CatalogWorkflow, bundle: WorkflowBundle | undefined) {

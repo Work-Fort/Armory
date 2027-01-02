@@ -3,6 +3,7 @@
 import { html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { userName } from "./lib/account";
+import { handoff, takeFragment } from "./lib/handoff";
 import { overflowMenu } from "./lib/overflow";
 import { router, startRouter } from "./lib/router";
 import { session } from "./lib/session";
@@ -12,6 +13,8 @@ import "./pages/catalog";
 import "./pages/detail";
 import "./pages/mine";
 import "./pages/mine-workflows";
+import "./pages/sent-workflow";
+import "./pages/share-workflow";
 import "./pages/submit";
 import "./pages/submit-workflow";
 import "./pages/workflow";
@@ -19,6 +22,11 @@ import "./pages/workflows";
 
 /** The page of a workflow, or one of its lists. */
 const WORKFLOW = /^\/workflows\/([a-z0-9-]+)(?:\/(steps|permissions|instructions))?$/;
+
+/** What a publisher sent, or a part of it. */
+const SENT = /^\/my-submissions\/workflows\/([\w-]{1,64})(?:\/(sent|screens|steps|permissions|instructions))?$/;
+/** Where the Workflows app sends people with their workflow. */
+const SHARE = "/submit-workflow";
 
 function page(path: string) {
   if (path === "/") return html`<armory-catalog></armory-catalog>`;
@@ -29,6 +37,9 @@ function page(path: string) {
   if (workflow !== undefined) return html`<armory-workflow .workflow=${workflow} .list=${list}></armory-workflow>`;
   if (path === "/submit") return html`<armory-submit></armory-submit>`;
   if (path === "/submit/workflow") return html`<armory-submit-workflow></armory-submit-workflow>`;
+  if (path === SHARE) return html`<armory-share-workflow .view=${new URLSearchParams(location.search).get("view") ?? ""}></armory-share-workflow>`;
+  const [, sent, view = ""] = SENT.exec(path) ?? [];
+  if (sent !== undefined) return html`<armory-sent-workflow .submission=${sent} .view=${view}></armory-sent-workflow>`;
   if (path === "/my-submissions") return html`<armory-mine></armory-mine>`;
   if (path === "/my-submissions/workflows") return html`<armory-mine-workflows></armory-mine-workflows>`;
   if (path === "/admin" || path.startsWith("/admin/")) return adminPage(path);
@@ -40,8 +51,13 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
   protected state = { signOutError: false };
   private readonly changed = () => { this.requestUpdate(); };
 
+  private readonly fragmentChanged = () => { if (takeFragment(SHARE)) this.changed(); };
+
   override connectedCallback(): void {
     super.connectedCallback();
+    // Before anything else, so that the token is never in the address for longer than it must be.
+    takeFragment(SHARE);
+    addEventListener("hashchange", this.fragmentChanged);
     startRouter();
     router.addEventListener("change", this.changed);
     session.addEventListener("change", this.changed);
@@ -50,6 +66,7 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    removeEventListener("hashchange", this.fragmentChanged);
     router.removeEventListener("change", this.changed);
     session.removeEventListener("change", this.changed);
   }
@@ -67,17 +84,20 @@ export class ArmoryApp extends View<{ signOutError: boolean }> {
     const to = (href: string, label: string, current = path === href) => ({ href, label, current });
     const isUnder = (start: string) => path === start || path.startsWith(`${start}/`);
     // The name, two links and the menu or the button are four controls, so the rest is in the menu.
-    const links = [to("/", "Apps", path === "/" || path.startsWith("/apps/")), to("/workflows", "Workflows", isUnder("/workflows"))];
+    const links = [to("/", "Apps", path === "/" || path.startsWith("/apps/")), to("/workflows", "Workflows", isUnder("/workflows") || path === SHARE || SENT.test(path))];
     const more = [
       to("/submit", "Submit", isUnder("/submit")),
-      to("/my-submissions", "My submissions", isUnder("/my-submissions")),
+      to("/my-submissions", "My submissions", isUnder("/my-submissions") && !SENT.test(path)),
       ...(user?.isAdmin ? [to("/admin", "Admin", isUnder("/admin"))] : []),
     ];
     // Another page, search or user starts a page afresh. Only the lists of the catalog follow their own
     // search, and the lists of a workflow belong to its page.
     const isList = path === "/" || path === "/workflows";
-    const place = WORKFLOW.exec(path)?.[1] ?? path;
-    const key = [place, isList ? "" : location.search, known, user?.account?.key?.subject, user?.isAdmin, user?.isBlocked].join(" ");
+    const place = WORKFLOW.exec(path)?.[1] ?? SENT.exec(path)?.[1] ?? path;
+    // The parts of a draft belong to its page, which has what was entered.
+    const query = new URLSearchParams(location.search);
+    const search = path === SHARE ? [query.get("draft"), query.get("handoff"), handoff.count].join(" ") : location.search;
+    const key = [place, isList ? "" : search, known, user?.account?.key?.subject, user?.isAdmin, user?.isBlocked].join(" ");
     return html`
       <void-shell>
         <void-nav-bar sticky aria-label="Primary" ?data-one-line=${user !== undefined}>

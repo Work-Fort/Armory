@@ -24,6 +24,8 @@ export interface Provider {
   userinfoEndpoint: string | undefined;
   /** Whether the client's secret goes into the Authorization header, which is the standard's default. */
   isBasic: boolean;
+  /** How to ask for another account. Every issuer knows "login". */
+  switchPrompt: "select_account" | "login";
 }
 
 /** Whether tokens may go there: https, or http on this computer for local development. */
@@ -66,7 +68,7 @@ export async function discover(issuer: string): Promise<Provider | undefined> {
   if (!json) return undefined;
   const {
     authorization_endpoint: authorizationEndpoint, token_endpoint: tokenEndpoint, jwks_uri: jwksUri,
-    userinfo_endpoint: userinfoEndpoint, token_endpoint_auth_methods_supported: methods,
+    userinfo_endpoint: userinfoEndpoint, token_endpoint_auth_methods_supported: methods, prompt_values_supported: prompts,
   } = json;
   if (json.issuer !== issuer || !isSafeUrl(authorizationEndpoint) || !isSafeUrl(tokenEndpoint) || !isSafeUrl(jwksUri)) {
     console.error("the configuration of the OpenID Connect issuer is not valid");
@@ -76,6 +78,7 @@ export async function discover(issuer: string): Promise<Provider | undefined> {
     authorizationEndpoint, tokenEndpoint, jwksUri,
     userinfoEndpoint: isSafeUrl(userinfoEndpoint) ? userinfoEndpoint : undefined,
     isBasic: !Array.isArray(methods) || methods.includes("client_secret_basic") || !methods.includes("client_secret_post"),
+    switchPrompt: Array.isArray(prompts) && prompts.includes("select_account") ? "select_account" : "login",
   };
 }
 

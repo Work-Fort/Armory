@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, nothing } from "lit";
 import {
-  ListMyWorkflowSubmissionsResponseSchema, WorkflowSubmissionResponseSchema, type ListMyWorkflowSubmissionsResponse, type WorkflowSubmission,
+  ListMyWorkflowSubmissionsResponseSchema, type ListMyWorkflowSubmissionsResponse, type WorkflowSubmission,
 } from "@workfort/proto";
 import { call, query } from "../lib/api";
 import { ListView, type ListState } from "../lib/list-view";
 import { session } from "../lib/session";
-import { date, empty, failure, kindSwitch, publisherGate, reviewState } from "../lib/view";
+import { date, empty, kindSwitch, publisherGate, reviewState } from "../lib/view";
+import { withdrawDialog, withdrawWorkflow } from "../lib/withdraw";
 import { workflowIcon } from "../lib/workflow-icon";
 
 interface State extends ListState<ListMyWorkflowSubmissionsResponse> {
@@ -36,8 +37,7 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
   private readonly withdraw = () =>
     this.attempt(
       async () => {
-        const id = this.state.withdrawing?.id ?? "";
-        await call(WorkflowSubmissionResponseSchema, `${PATH}/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
+        await withdrawWorkflow(this.state.withdrawing?.id ?? "");
         this.set({ withdrawing: undefined, withdrawError: undefined });
         await this.load();
       },
@@ -56,17 +56,7 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
         </void-page-head>
         ${kindSwitch("/my-submissions", "/my-submissions/workflows", "workflows")}
         ${publisherGate("Your submissions are listed here after you sign in.") ?? this.renderPage()}
-        <void-dialog size="sm" ?open=${withdrawing !== undefined} @void-close=${close}>
-          <void-dialog-title>Withdraw ${withdrawing?.workflow?.label}?</void-dialog-title>
-          <void-dialog-description>
-            It leaves the review queue. A version that is already published stays in the catalog.
-          </void-dialog-description>
-          <void-dialog-body>${withdrawError === undefined ? nothing : failure(withdrawError)}</void-dialog-body>
-          <void-dialog-actions>
-            <void-button @click=${close}>Keep it</void-button>
-            <void-button variant="filled" color="error" data-confirm @click=${() => void this.withdraw()}>Withdraw</void-button>
-          </void-dialog-actions>
-        </void-dialog>
+        ${withdrawDialog(withdrawing, withdrawError, close, () => void this.withdraw())}
       </void-page>`;
   }
 
@@ -82,7 +72,7 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
       <article class="submission">
         ${workflowIcon(workflow)}
         <div class="submission-main">
-          <h2>${workflow?.label} <span class="muted">${workflow?.version}</span></h2>
+          <h2><a href=${`/my-submissions/workflows/${id}`}>${workflow?.label}</a> <span class="muted">${workflow?.version}</span></h2>
           <p class="muted">Revision ${item.revision} · submitted ${date(item.createdAt)} · updated ${date(item.updatedAt, { time: true })}</p>
           ${item.reviewNote
             ? html`<div class="review-note"><strong>Review result</strong><p class="prewrap">${item.reviewNote}</p></div>`

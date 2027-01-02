@@ -371,7 +371,7 @@ it("submits the exact text of the file, and nothing while there are problems", a
     name: "release", tagline: "x", description: "y", category: "development", license: "MIT", "author.name": "Me", tags: "a, b",
   })) type(await find(page, `[data-field="${field}"]`), value);
   form.dispatchEvent(new Event("submit", { cancelable: true }));
-  await vi.waitFor(() => { expect(location.pathname).toBe("/my-submissions/workflows"); });
+  await vi.waitFor(() => { expect(location.pathname).toBe("/my-submissions/workflows/wsub_1"); });
   expect(calls.at(-1)).toEqual({
     method: "POST",
     path: "/api/v1/workflow-submissions",

@@ -2,7 +2,7 @@
 // Everything that depends on who is asking. Nothing here is cached or readable
 // from another origin.
 import { adminRoute } from "./admin";
-import { logout, me, signIn, signInCallback } from "./auth";
+import { logout, me, signIn, signInCallback, startSignIn } from "./auth";
 import { uploadIcon } from "./icons";
 import { errorResponse, methodNotAllowed, noStore } from "./responses";
 import { requireAdmin } from "./session";
@@ -15,6 +15,7 @@ import {
 } from "./submissions";
 import { createEvidenceUrl, getVerification, listOwnVerifications } from "./verification-reads";
 import { listWatchlist, unwatchEntry, watchEntry } from "./watchlist";
+import { claimHandoff, getDraft } from "./workflow-handoffs";
 import {
   createWorkflowSubmission, getWorkflowSubmission, listMyWorkflowSubmissions, updateWorkflowSubmission,
   withdrawWorkflowSubmission,
@@ -57,7 +58,7 @@ function route(pathname: string): Methods | undefined {
   switch (pathname) {
     // No HEAD for the two that set cookies.
     case "/auth/login":
-      return { GET: signIn };
+      return { GET: signIn, POST: startSignIn };
     case "/auth/callback":
       return { GET: signInCallback };
     case "/auth/logout":
@@ -72,6 +73,8 @@ function route(pathname: string): Methods | undefined {
       return { POST: createSubmission };
     case "/api/v1/submissions/mine":
       return readable(listMySubmissions);
+    case "/api/v1/workflow-handoffs/claim":
+      return { POST: claimHandoff };
     case "/api/v1/workflow-submissions":
       return { POST: createWorkflowSubmission };
     case "/api/v1/workflow-submissions/mine":
@@ -84,6 +87,8 @@ function route(pathname: string): Methods | undefined {
       ? readable((request, env) => getVerification(request, env, verification))
       : { POST: (request, env) => createEvidenceUrl(request, env, verification, evidence) };
   }
+  const draft = /^\/api\/v1\/workflow-drafts\/([\w-]{1,64})$/.exec(pathname)?.[1];
+  if (draft !== undefined) return readable((request, env) => getDraft(request, env, draft));
   const [, workflow, withdraw] = /^\/api\/v1\/workflow-submissions\/([\w-]{1,64})(\/withdraw)?$/.exec(pathname) ?? [];
   if (workflow !== undefined) {
     return withdraw === undefined

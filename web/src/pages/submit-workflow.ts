@@ -129,12 +129,12 @@ export class SubmitWorkflowPage extends View<State> {
       ...(editing ? { expectedRevision: editing.revision } : {}),
     }));
     try {
-      await call(
+      const { submission } = await call(
         WorkflowSubmissionResponseSchema,
         `/api/v1/workflow-submissions${editing ? `/${encodeURIComponent(editing.id)}` : ""}`,
         { method: editing ? "PUT" : "POST", json },
       );
-      navigate("/my-submissions/workflows");
+      navigate(`/my-submissions/workflows${editing || !submission ? "" : `/${submission.id}`}`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) void session.refresh();
       const problems = error instanceof ApiError ? error.problems : [];

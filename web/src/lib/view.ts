@@ -65,6 +65,16 @@ export function date(value: string | undefined, { time = false } = {}) {
   return html`<time datetime=${parsed.toISOString()}>${(time ? DATE_TIME : DATE).format(parsed)}</time>`;
 }
 
+const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+
+/** A time, without the day if that is today: "Today, 10:42 AM". */
+export function dayTime(value: string) {
+  const parsed = new Date(value);
+  return parsed.toDateString() === new Date().toDateString()
+    ? html`<time datetime=${parsed.toISOString()}>Today, ${TIME.format(parsed)}</time>`
+    : date(value, { time: true });
+}
+
 /** An app's icon, or the built-in one. Only icons that Armory hosts are ever loaded. */
 export function appIcon(url: string | undefined, size: "sm" | "lg" = "sm") {
   const path = iconPath(url);
