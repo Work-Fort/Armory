@@ -137,10 +137,11 @@ export function importManifest(source: string, options: { allowReserved: boolean
   if (!isObject(json)) return { ok: false, message: "The manifest must be a JSON object." };
   if (Array.isArray(json.apps)) return { ok: false, message: "This is a whole catalog. Paste one of its apps." };
   // Published apps have the icon's URL, but a submission names the uploaded icon. They
-  // also have a digest, and maybe release artifacts, which only Armory writes.
+  // also have a digest, and maybe release artifacts and a security scan, which only Armory writes.
   const { icon_url: icon, ...manifest } = json;
   delete manifest.entry_digest;
   delete manifest.release_artifacts;
+  delete manifest.security_scan;
   const result = validateManifest(manifest, options);
   return {
     ok: true,
@@ -151,7 +152,7 @@ export function importManifest(source: string, options: { allowReserved: boolean
   };
 }
 
-/** Explains what an image reference still lacks, or what a reviewer will ask about. */
+/** Explains what an image reference still lacks, or whose it seems to be. */
 export function imageAdvice(image: string, login: string): { ok: boolean; text: string } | undefined {
   if (!image) return undefined;
   const [reference = "", digest] = image.split("@");
@@ -168,7 +169,7 @@ export function imageAdvice(image: string, login: string): { ok: boolean; text: 
   if (owner?.toLowerCase() !== login.toLowerCase()) {
     return {
       ok: false,
-      text: `The image is not under your GitHub name, ${login}. You can submit it, but the reviewer will ask about it`,
+      text: `The image is not under your GitHub name, ${login}.`,
     };
   }
   return { ok: true, text: "Pinned to a tag and a digest" };

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../web/src/app";
 import { diffJson } from "../../web/src/lib/diff";
 import { session } from "../../web/src/lib/session";
-import { abilitiesOf, abilitySummary, instructionsOf, needsOf, sentenceOf, stepsOf } from "../../web/src/lib/workflow";
+import { abilitiesOf, abilitySummary, instructionsOf, needsOf, plainText, sentenceOf, stepsOf } from "../../web/src/lib/workflow";
 import { bundleVectors, bundleWith, exampleWorkflow, fullBundle } from "../fixtures/workflow-vectors";
 import { find, serve, show, type } from "./setup";
 
@@ -59,7 +59,8 @@ const everything = (): WorkflowBundle => {
     hooks: [
       hook("chat", "post_message", { channelSlot: "news", text: "HOOK MESSAGE", mentionField: "asker" }), hook("nexus", "submit_job", { jobSlot: "build" }),
       ...["require_commits", "publish_branch", "open_pr", "merge_pr", "close_issue", "promote_release"].map((action) => hook("git-forge", action)),
-      hook("git-forge", "comment_issue", { text: "COMMENT" }), hook("flow", "memory_review"), hook("flow", "close_without_publishing"),
+      hook("git-forge", "comment_issue", { text: "COMMENT" }), hook("flow", "memory_review"), 
+      ...["close_without_publishing", "rework_open_pr", "rework_from_review", "require_reason"].map((action) => hook("flow", action)),
     ],
     starterRules: [{
       key: "rule",
@@ -98,6 +99,10 @@ const SENTENCES: Record<string, string> = {
   wake: "Start agents",
   restart_worker: "Start an agent's work again",
   timed_wake: "Start agents at a set time",
+  close_without_publishing: "Close work items without publishing",
+  rework_open_pr: "Send work back while its pull request is open",
+  rework_from_review: "Send work back after a review",
+  require_reason: "Ask for a reason before moving on",
 };
 
 describe("TestWorkflowPreviewNoEffects", () => {
@@ -162,7 +167,7 @@ describe("TestWorkflowPreviewNoEffects", () => {
   it("says everything that the bundle may do in the approved words, with the yellow sign on three of them only", async () => {
     for (const [action, sentence] of Object.entries(SENTENCES)) expect(sentenceOf(action)).toBe(sentence);
     const found = abilitiesOf(everything());
-    expect(Object.fromEntries(found.map(({ action, sentence }) => [action, sentence]))).toEqual({ ...SENTENCES, close_without_publishing: "close_without_publishing" });
+    expect(Object.fromEntries(found.map(({ action, sentence }) => [action, sentence]))).toEqual(SENTENCES);
     expect(found.filter(({ isCareful }) => isCareful).map(({ action }) => action).sort()).toEqual(["merge_pr", "promote_release", "submit_job"]);
 
     serveWorkflow();
@@ -173,7 +178,14 @@ describe("TestWorkflowPreviewNoEffects", () => {
     expect(shown.map((item) => text(item.querySelector("strong")))).toEqual(abilitiesOf(fullMessage).map(({ sentence }) => sentence));
     expect(shown.filter((item) => item.querySelector("[data-sign=warning]")).map((item) => item.getAttribute("data-ability")).sort()).toEqual(["merge_pr", "submit_job"]);
     expect(text(app.querySelector("void-page-head"))).toBe("Purchases What it may do Nothing starts until you set it up.");
-    for (const quoted of ["Released: {{item.title}}", "Release it", "Could not ask about"]) expect(text(app)).toContain(quoted);
+    // One line each, and none of the author's texts.
+    expect(Object.fromEntries(shown.map((item) => [item.getAttribute("data-ability"), texts(item, "p").join("|")]))).toEqual({
+      wake: "At 2 of 4 steps", timed_wake: "At 2 of 4 steps", post_message: "At 1 of 4 steps", gate_card: "At 1 of 4 steps",
+      update_fields: "At 1 of 4 steps", close_without_publishing: "At 1 of 4 steps", require_commits: "At 1 of 4 steps",
+      merge_pr: "At 1 of 4 steps", submit_job: "At 1 of 4 steps. Nothing runs until you choose the job.",
+    });
+    expect(app.querySelector(".quoted")).toBeNull();
+    expect(text(app)).not.toContain("{{");
   });
 
   it("shows every text that an agent gets, in full", async () => {
@@ -181,9 +193,12 @@ describe("TestWorkflowPreviewNoEffects", () => {
     expect([...told].sort()).toEqual(["HOOK MESSAGE", "POST", "TIMED {{item.title}}", "WAKE\nwith two lines"]);
     // Flow also counts what goes to Chat only. Nothing that it names is left out of both lists.
     const flow = bundleVectors.responses.flatMap(({ body }) => (body.summary as Partial<typeof body.summary> | undefined)?.prompts ?? []).map((prompt) => prompt.text);
-    const everywhere = abilitiesOf(fullMessage).flatMap(({ occurrences }) => occurrences.map((item) => item.text ?? "")).join("\n");
+    const everywhere = [
+      ...instructionsOf(fullMessage),
+      ...stepsOf(fullMessage).flatMap(({ moves, actions }) => [...moves.flatMap((move) => move.actions), ...actions]),
+    ].map((item) => item.text ?? "").join("\n");
     expect(flow.length).toBeGreaterThan(0);
-    for (const prompt of flow) expect(everywhere).toContain(prompt);
+    for (const prompt of flow) expect(everywhere.includes(prompt) || everywhere.includes(plainText(prompt)), prompt).toBe(true);
 
     serveWorkflow();
     history.replaceState(null, "", "/workflows/purchases/instructions");
@@ -209,7 +224,7 @@ describe("the page of a workflow", () => {
     expect(texts(app, ".facts dt")).toEqual(["Security check", "Version", "Made by", "License", "Needs", "Tags"]);
     expect(text(app.querySelector("[data-check]"))).toBe("Not checked yet");
     expect(texts(app, ".facts dd")[4]).toBe("Chat, Compute, Code host, Workflows 0.210.0 or later");
-    expect(text(app.querySelector(".detail-side"))).toContain("Install in WorkFort Open WorkFort and go to Apps, then Workflows.");
+    expect(text(app.querySelector(".detail-side"))).toContain("Add to your Fort In WorkFort, open Apps, then Workflows.");
 
     // The lists belong to the page: nothing is loaded again for them.
     const before = requests.length;
@@ -246,8 +261,62 @@ describe("the page of a workflow", () => {
     const steps = stepsOf(fullMessage);
     expect(steps.map(({ name }) => name)).toEqual(["Planned", "In progress", "Approval", "Released"]);
     expect(steps[2]?.approval).toMatchObject({ who: "Who approves a release", count: 1, rejected: "In progress", rules: ["Only people can decide", "Nobody can approve their own work"] });
-    expect(steps[2]?.moves).toEqual([{ name: "Release", to: "Released", who: "Who approves a release", guard: "", actions: ["Merge code", "Send messages in Chat"] }]);
+    expect(steps[2]?.moves).toEqual([{ name: "Release", to: "Released", who: "Who approves a release", guard: "", actions: [
+      { sentence: "Merge code", target: [], text: undefined },
+      { sentence: "Send messages in Chat", target: ["Channel for updates"], text: "Released: [title] ([risk] risk)" },
+      { sentence: "Start agents", target: ["requester"], text: undefined },
+    ] }]);
+    expect(steps[2]?.actions).toEqual([
+      { sentence: "Ask for a decision in Chat", target: ["Channel for updates"], text: "[team]: release [title]?\n• Release it" },
+      { sentence: "Change details of work items", target: [], text: "asked: yes" },
+      { sentence: "Send messages in Chat", target: [], text: "Could not ask about [title]: [error]" },
+    ]);
+    expect(steps[1]?.actions).toEqual([{ sentence: "Start agents", target: ["Agent that reviews changes"], text: undefined }]);
+    expect(steps[3]?.actions).toEqual([]);
     expect(steps[1]?.moves[0]?.guard).toContain("size(item.fields.checks)");
+  });
+
+  it("shows the messages below their step, without raw placeholders", async () => {
+    serveWorkflow();
+    history.replaceState(null, "", "/workflows/purchases/steps");
+    const app = show("armory-app");
+    await find(app, "[data-step]");
+    const quoted = [...app.querySelectorAll("[data-step]")].map((step) => texts(step, ".quoted"));
+    expect(quoted).toEqual([[], [], ["Released: [title] ([risk] risk)", "[team]: release [title]? • Release it", "asked: yes", "Could not ask about [title]: [error]"], []]);
+    expect(text(app)).not.toContain("{{");
+    expect(plainText(`{{ item.fields.due_on | default("x") }} {{"now"}} {{'then'}} {{team}} {{`)).toBe("[due on] now then [team] {{");
+  });
+
+  it("never says fewer steps than a rule can act at", () => {
+    const stepsWith = (when: string) => {
+      const bundle = structuredClone(fullBundle.bundle) as { starter_rules: JsonObject[] };
+      const [rule] = bundle.starter_rules;
+      bundle.starter_rules = [{ ...rule, when }];
+      return stepsOf(fromJson(WorkflowBundleSchema, bundle as unknown as JsonObject)).filter(({ actions }) => actions.length > 0).length;
+    };
+    for (const when of [`step == "approval"`, `item.step == "approval" && item.fields.risk != "low"`, `size(item.tags) > 0 && step == "approval"`]) {
+      expect(stepsWith(when), when).toBe(1);
+    }
+    for (const when of [
+      "", `item.fields.risk == "high"`, `step != "approval"`, `step == "approval" || true`, `(true && step == "approval" && true) == false`,
+      `[true && step == "approval" && true].size() > 0`, `item.title != ' && step == "approval" && '`, `true // && step == "approval"`,
+      `item.title != """ && step == "approval" && """`, `item.title != "\\" && step == \"approval\" && "`, `true ? true : true && step == "approval"`,
+    ]) expect(stepsWith(when), when).toBe(4);
+  });
+
+  it("has an icon for its category, and its own one if there is one", async () => {
+    const iconFor = async (change: JsonObject) => {
+      serveWorkflow(undefined, change);
+      const page = show("armory-workflow", { workflow: "purchases", list: "" });
+      const icon = await find(page, ".detail-title .app-icon");
+      page.remove();
+      return icon;
+    };
+    const categories = ["finance", "operations", "people", "design", "development", "support", "planning"];
+    const drawn = await Promise.all(categories.map(async (category) => (await iconFor({ category })).innerHTML));
+    expect(new Set(drawn).size).toBe(categories.length);
+    expect((await iconFor({ category: "constructor" })).hasAttribute("data-generic")).toBe(true);
+    expect((await iconFor({ icon_url: `${HOST}/icons/${"ab".repeat(32)}.png` })).getAttribute("src")).toBe(`/icons/${"ab".repeat(32)}.png`);
   });
 
   it("sums up in one line", () => {

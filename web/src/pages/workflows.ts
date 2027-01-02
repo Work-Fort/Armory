@@ -2,7 +2,8 @@
 import { html } from "lit";
 import { ListCatalogWorkflowsResponseSchema } from "@workfort/proto";
 import { call } from "../lib/api";
-import { BrowseView } from "../lib/browse";
+import { BrowseView, type Entry } from "../lib/browse";
+import { workflowIcon } from "../lib/workflow-icon";
 
 /** The browse page of the workflows. */
 export class WorkflowsPage extends BrowseView {
@@ -11,6 +12,10 @@ export class WorkflowsPage extends BrowseView {
     categories: "/api/v1/workflow-categories",
   };
   protected readonly first = html`<void-button><a href="/submit/workflow">Share a workflow</a></void-button>`;
+
+  protected override icon(entry: Entry) {
+    return workflowIcon(entry);
+  }
 
   protected async fetchPage(search: string, signal: AbortSignal) {
     const { items, ...page } = await call(ListCatalogWorkflowsResponseSchema, `/api/v1/workflows${search}`, { signal });

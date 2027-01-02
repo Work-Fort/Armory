@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // The moderation of workflows: their queue, the published ones, and the page of one submission.
-import type { JsonObject } from "@bufbuild/protobuf";
+import { create, type JsonObject } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
-import { ListCatalogWorkflowsResponseSchema, type WorkflowBundle } from "@workfort/proto";
+import {
+  ApproveSubmissionRequestSchema, CatalogWorkflowSchema, ListCatalogWorkflowsResponseSchema, ListWorkflowReviewsResponseSchema,
+  RejectSubmissionRequestSchema, toWireJson, WorkflowReviewResponseSchema, WorkflowSubmissionResponseSchema,
+  type CatalogWorkflow, type ListWorkflowReviewsResponse, type WorkflowBundle, type WorkflowReviewResponse,
+} from "@workfort/proto";
 import { readBundle } from "../../../src/worker/workflow-bundle";
-import type { ListWorkflowReviewsResponse, WorkflowReviewResponse } from "../../../src/worker/workflow-wire";
-import { call, fetchJson, query } from "../lib/api";
+import { call, query } from "../lib/api";
 import { DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffJson, type DiffRow } from "../lib/diff";
 import { ListView, type ListState } from "../lib/list-view";
-import { LIMIT, PublishedView, statusControl, warningPills } from "../lib/moderation";
-import { appIcon, backLink, date, empty, failure, loading, problemList, statusState } from "../lib/view";
+import { LIMIT, PublishedView, type Published, statusControl, warningPills } from "../lib/moderation";
+import { backLink, date, empty, failure, loading, problemList, statusState } from "../lib/view";
+import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
 import { abilityList, instructionList, stepList } from "../lib/workflow-views";
 import { diffRow } from "./review";
 
 const PATH = "/api/v1/admin/workflow-submissions";
-const iconOf = ({ icon_url: url }: JsonObject) => (typeof url === "string" ? url : undefined);
 
 type QueueState = ListState<ListWorkflowReviewsResponse> & { status: string };
 
@@ -29,7 +32,7 @@ export class WorkflowQueuePage extends ListView<ListWorkflowReviewsResponse, Que
   }
 
   protected fetchPage(page: number) {
-    return fetchJson<ListWorkflowReviewsResponse>(`${PATH}${query({ status: this.state.status, page, limit: LIMIT })}`, { signal: this.signal });
+    return call(ListWorkflowReviewsResponseSchema, `${PATH}${query({ status: this.state.status, page, limit: LIMIT })}`, { signal: this.signal });
   }
 
   protected override render() {
@@ -52,18 +55,18 @@ export class WorkflowQueuePage extends ListView<ListWorkflowReviewsResponse, Que
             <tr><th data-stack="title">Workflow</th><th>Submitted by</th><th>Kind</th><th>To check</th><th>Waiting since</th></tr>
           </thead>
           <tbody>
-            ${list.items.map(({ submission, published_workflow: published, warnings }) => html`
+            ${list.items.map(({ submission, publishedWorkflow: published, warnings }) => html`
               <tr>
                 <td>
-                  <a class="app-link" href=${`/admin/workflows/${submission.id}`}>
-                    ${appIcon(iconOf(submission.workflow))}
-                    <span>${submission.workflow.label} <span class="muted">${submission.workflow.version}</span></span>
+                  <a class="app-link" href=${`/admin/workflows/${submission?.id ?? ""}`}>
+                    ${workflowIcon(submission?.workflow)}
+                    <span>${submission?.workflow?.label} <span class="muted">${submission?.workflow?.version}</span></span>
                   </a>
                 </td>
-                <td>${submission.submitter_github_login}</td>
-                <td class="nowrap">${published ? "Update" : "New workflow"}, revision ${submission.revision}</td>
+                <td>${submission?.submitterGithubLogin}</td>
+                <td class="nowrap">${published ? "Update" : "New workflow"}, revision ${submission?.revision}</td>
                 <td>${warnings.length === 0 ? html`<span class="muted">Nothing flagged</span>` : warningPills(warnings)}</td>
-                <td class="nowrap">${date(submission.created_at, { time: true })}</td>
+                <td class="nowrap">${date(submission?.createdAt, { time: true })}</td>
               </tr>`)}
           </tbody>
         </table>
@@ -77,6 +80,10 @@ export class PublishedWorkflowsPage extends PublishedView {
     many: "workflows",
     notice: "Delisting hides this workflow from the catalog only. Copies already installed in forts keep running, and WorkFort does not warn about delisted workflows yet.",
   };
+
+  protected override icon(entry: Published) {
+    return workflowIcon(entry);
+  }
 
   protected async search(search: string) {
     const { items, ...page } = await call(ListCatalogWorkflowsResponseSchema, `/api/v1/workflows${search}`, { signal: this.signal });
@@ -101,11 +108,11 @@ const table = (label: string, rows: readonly DiffRow[], isPublished: boolean, ic
   </void-table>`;
 
 /** What Armory adds to an entry. The digests differ whenever anything does. */
-function written(workflow: JsonObject | undefined): JsonObject | undefined {
+function written(workflow: CatalogWorkflow | undefined): JsonObject | undefined {
   if (!workflow) return undefined;
-  const shown = { ...workflow };
+  const shown = toWireJson(CatalogWorkflowSchema, workflow) as JsonObject;
   for (const key of ["icon_url", "bundle_url", "entry_digest", "preview_summary"]) Reflect.deleteProperty(shown, key);
-  const icon = iconOf(workflow);
+  const icon = workflow.iconUrl;
   return icon === undefined ? shown : { icon: icon.slice(icon.lastIndexOf("/") + 1), ...shown };
 }
 
@@ -122,23 +129,25 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
   }
 
   protected get decided() {
-    const submission = this.state.answer?.review.submission;
-    return submission && { revision: submission.revision, id: submission.submitter_github_id, login: submission.submitter_github_login };
+    const submission = this.state.answer?.review?.submission;
+    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin };
   }
 
   protected readonly load = () =>
     this.attempt(
       async () => {
-        const answer = await fetchJson<WorkflowReviewResponse>(`${PATH}/${encodeURIComponent(this.submission)}`, { signal: this.signal });
+        const answer = await call(WorkflowReviewResponseSchema, `${PATH}/${encodeURIComponent(this.submission)}`, { signal: this.signal });
         this.set({ answer, error: undefined });
       },
       (error) => { this.set({ error }); },
     );
 
   protected async send(decision: Decision, revision: number, message: string): Promise<void> {
-    await fetchJson(`${PATH}/${encodeURIComponent(this.submission)}/${decision}`, {
+    await call(WorkflowSubmissionResponseSchema, `${PATH}/${encodeURIComponent(this.submission)}/${decision}`, {
       method: "POST",
-      json: decision === "reject" ? { revision, reason: message } : { revision, ...(message ? { note: message } : {}) },
+      json: decision === "reject"
+        ? toWireJson(RejectSubmissionRequestSchema, create(RejectSubmissionRequestSchema, { revision, reason: message }))
+        : toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, { revision, ...(message ? { note: message } : {}) })),
     });
   }
 
@@ -146,8 +155,10 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
     const { answer, error } = this.state;
     if (error !== undefined) return failure(error, () => void this.load());
     if (!answer) return loading("the submission");
-    const { review: { submission, published_workflow: published, warnings }, bundle: text, published_bundle: publishedText } = answer;
-    const { workflow } = submission;
+    const { review, bundle: text, publishedBundle: publishedText } = answer;
+    const { submission, publishedWorkflow: published, warnings = [] } = review ?? {};
+    const workflow = submission?.workflow;
+    if (!submission || !workflow) return failure("The answer has no submission.", () => void this.load());
     const isPublished = published !== undefined;
     const rows = diffJson(written(published), written(workflow), ["icon", "version"]);
     const changed = rows.filter(({ change }) => change !== "same").length;
@@ -157,12 +168,12 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
         <void-stack gap="inside">
           ${backLink("/admin/workflows", "All submissions")}
           <div class="review-head">
-            ${appIcon(iconOf(workflow), "lg")}
+            ${workflowIcon(workflow, "lg")}
             <div>
               <h2>${workflow.label} <span class="muted">${workflow.version}</span></h2>
               <p class="muted">
-                Revision <strong data-revision>${submission.revision}</strong> by ${submission.submitter_github_login}
-                (ID ${submission.submitter_github_id}), updated ${date(submission.updated_at, { time: true })}
+                Revision <strong data-revision>${submission.revision}</strong> by ${submission.submitterGithubLogin}
+                (ID ${submission.submitterGithubId}), updated ${date(submission.updatedAt, { time: true })}
               </p>
             </div>
             ${statusState(submission.status)}
@@ -174,7 +185,7 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
               <void-alert-description>${message}</void-alert-description>
             </void-alert>`)}
           ${submission.note ? html`<div class="review-note"><strong>Publisher's note</strong><p class="prewrap">${submission.note}</p></div>` : nothing}
-          ${submission.review_note ? html`<div class="review-note"><strong>Review note</strong><p class="prewrap">${submission.review_note}</p></div>` : nothing}
+          ${submission.reviewNote ? html`<div class="review-note"><strong>Review note</strong><p class="prewrap">${submission.reviewNote}</p></div>` : nothing}
         </void-stack>
 
         ${bundle === undefined
@@ -188,7 +199,7 @@ export class WorkflowReviewPage extends DecisionView<ReviewState> {
               ? `${String(changed)} of ${String(rows.length)} fields differ.`
               : "Nothing is published under this ID, so every field is new."}</p>
           </void-section-head>
-          ${table("Catalog entry", rows, isPublished, [published && iconOf(published), iconOf(workflow)])}
+          ${table("Catalog entry", rows, isPublished, [published?.iconUrl, workflow.iconUrl])}
         </void-section>
         ${text === undefined ? nothing : renderFile(text, publishedText)}
 

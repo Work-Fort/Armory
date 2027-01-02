@@ -21,7 +21,7 @@ export function jcs(value: JsonValue): string {
 
 /**
  * The text that is hashed: the app as the catalog writes it, without what Armory adds
- * to the manifest (icon_url, verification, entry_digest and release_artifacts). Empty
+ * to the manifest (icon_url, verification, entry_digest, release_artifacts and security_scan). Empty
  * tags are left out, unlike other empty lists, so an app without tags keeps the digest
  * that it had before there were any.
  */

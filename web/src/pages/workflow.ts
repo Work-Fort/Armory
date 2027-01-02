@@ -5,8 +5,9 @@ import { GetCatalogWorkflowResponseSchema, type CatalogWorkflow, type WorkflowBu
 import { ApiError, call } from "../lib/api";
 import { tagBadge } from "../lib/overflow";
 import { orderTags } from "../lib/tags";
-import { appIcon, backLink, empty, failure, loading, outsideLink, View } from "../lib/view";
+import { backLink, empty, failure, loading, outsideLink, View } from "../lib/view";
 import { abilitiesOf, abilitySummary, instructionCount, instructionsOf, loadBundle, needsOf } from "../lib/workflow";
+import { workflowIcon } from "../lib/workflow-icon";
 import "../lib/workflow-preview";
 import { abilityList, instructionList, sign, stepList } from "../lib/workflow-views";
 
@@ -102,7 +103,7 @@ export class WorkflowPage extends View<State> {
         <void-page-head>
           ${backLink("/workflows", "All workflows")}
           <div class="detail-title">
-            ${appIcon(workflow.iconUrl, "lg")}
+            ${workflowIcon(workflow, "lg")}
             <div>
               <h1>${workflow.label}</h1>
               <p>${workflow.tagline}</p>
@@ -117,9 +118,9 @@ export class WorkflowPage extends View<State> {
           <aside class="detail-side">
             ${facts(workflow, this.state.bundle)}
             <void-panel>
-              <void-panel-header><void-panel-title>Install in WorkFort</void-panel-title></void-panel-header>
+              <void-panel-header><void-panel-title>Add to your Fort</void-panel-title></void-panel-header>
               <void-panel-body>
-                <p class="install-text">Open WorkFort and go to Apps, then Workflows.</p>
+                <p class="install-text">In WorkFort, open Apps, then Workflows.</p>
               </void-panel-body>
             </void-panel>
           </aside>

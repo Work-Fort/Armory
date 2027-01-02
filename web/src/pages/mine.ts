@@ -58,7 +58,7 @@ export class MinePage extends View<State> {
       <void-page width="column">
         <void-page-head>
           <h1>My submissions</h1>
-          <p>The apps you submitted, and what the reviewers said.</p>
+          <p>The apps you submitted and their review status.</p>
           <void-actions><void-button variant="filled"><a href="/submit">Submit an app</a></void-button></void-actions>
         </void-page-head>
         ${kindSwitch("/my-submissions", "/my-submissions/workflows", "apps")}
@@ -97,7 +97,7 @@ export class MinePage extends View<State> {
           <h2>${app?.label} <span class="muted">${app?.version}</span></h2>
           <p class="muted">Revision ${item.revision} · submitted ${date(item.createdAt)} · updated ${date(item.updatedAt, { time: true })}</p>
           ${item.reviewNote
-            ? html`<div class="review-note"><strong>Reviewer's note</strong><p class="prewrap">${item.reviewNote}</p></div>`
+            ? html`<div class="review-note"><strong>Review result</strong><p class="prewrap">${item.reviewNote}</p></div>`
             : nothing}
           ${item.verifications.length > 0
             ? html`<ul class="verifications" data-verifications>${item.verifications.map((result) => html`

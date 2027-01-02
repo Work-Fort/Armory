@@ -2,11 +2,11 @@
 // Submitting, publishing and reading workflows, for the tests of them.
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { JsonObject } from "@bufbuild/protobuf";
+import { fromJson, type DescMessage, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
+import { WorkflowSubmissionResponseSchema, type WorkflowSubmission } from "@workfort/proto";
 import { beforeEach, expect } from "vitest";
 import worker from "../../src/worker/index";
 import { sha256Hex } from "../../src/worker/wire";
-import type { WorkflowSubmission, WorkflowSubmissionResponse } from "../../src/worker/workflow-wire";
 import { bundleWith, exampleWorkflow, fullBundle } from "../fixtures/workflow-vectors";
 import { addAdmin, ORIGIN, send, signIn } from "./client";
 
@@ -33,11 +33,17 @@ export const edit = (id: string, workflow: JsonObject, more: object = {}, token 
 export const post = (path: string, json: unknown, token = admin) => send(`/api/v1/admin/${path}`, { method: "POST", token, json });
 export const approve = (id: string, revision = 1, token = admin) => post(`workflow-submissions/${id}/approve`, { revision }, token);
 
+/** The message of an answer. It fails for a field that Proto doesn't have. */
+export const messageOf = async <Desc extends DescMessage>(schema: Desc, response: Promise<Response>) =>
+  fromJson(schema, await (await response).json<JsonValue>());
+
 export async function submissionOf(response: Promise<Response>, status = 200): Promise<WorkflowSubmission> {
   const answer = await response;
   const text = await answer.text();
   expect(answer.status, text).toBe(status);
-  return (JSON.parse(text) as WorkflowSubmissionResponse).submission;
+  const { submission } = fromJson(WorkflowSubmissionResponseSchema, JSON.parse(text) as JsonValue);
+  if (!submission) throw new Error(text);
+  return submission;
 }
 
 export async function refused(response: Promise<Response>, status: number, code: string): Promise<Problem> {

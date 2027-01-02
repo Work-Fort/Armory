@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { create } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
-import type { WorkflowBundle } from "@workfort/proto";
-import type { SubmitWorkflowRequest, WorkflowSubmission, WorkflowSubmissionResponse } from "../../../src/worker/workflow-wire";
-import { ApiError, errorText, fetchJson } from "../lib/api";
+import {
+  CatalogWorkflowSchema, fromWireJson, SubmitWorkflowRequestSchema, toWireJson, WorkflowSubmissionResponseSchema,
+  type WorkflowBundle, type WorkflowSubmission,
+} from "@workfort/proto";
+import { ApiError, call, errorText } from "../lib/api";
 import "../lib/icon-upload";
 import type { Icon } from "../lib/icon-upload";
 import { navigate } from "../lib/router";
@@ -63,17 +66,18 @@ export class SubmitWorkflowPage extends View<State> {
     this.set({ loading: true, loadError: undefined, stale: false, error: undefined });
     await this.attempt(
       async () => {
-        const { submission, bundle } = await fetchJson<WorkflowSubmissionResponse>(
-          `/api/v1/workflow-submissions/${encodeURIComponent(id)}`, { signal: this.signal },
+        const { submission, bundle } = await call(
+          WorkflowSubmissionResponseSchema, `/api/v1/workflow-submissions/${encodeURIComponent(id)}`, { signal: this.signal },
         );
+        if (!submission?.workflow) throw new Error("The answer has no submission.");
         if (edit !== null && submission.status !== "pending") {
           throw new Error(`This submission is ${submission.status}, so it can no longer be edited.`);
         }
-        const { workflow, icon_sha256: sha256, note } = submission;
-        const url = workflow.icon_url;
+        const { workflow, iconSha256: sha256, note } = submission;
+        const url = workflow.iconUrl;
         this.set({
           draft: draftFromWorkflow(workflow, bundle),
-          icon: sha256 !== undefined && typeof url === "string" ? { sha256, url } : undefined,
+          icon: sha256 !== undefined && url !== undefined ? { sha256, url } : undefined,
           ...(edit === null ? {} : { editing: submission, note: note ?? "" }),
           refused: new Map(),
           loading: false,
@@ -116,18 +120,19 @@ export class SubmitWorkflowPage extends View<State> {
       return;
     }
     this.set({ saving: true });
-    const json: SubmitWorkflowRequest = {
-      workflow: entryOf(draft),
+    const json = toWireJson(SubmitWorkflowRequestSchema, create(SubmitWorkflowRequestSchema, {
+      workflow: fromWireJson(CatalogWorkflowSchema, entryOf(draft)),
       bundle: draft.bundle,
-      ...(icon ? { icon_sha256: icon.sha256 } : {}),
+      ...(icon ? { iconSha256: icon.sha256 } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
       // Refused if another tab saved a revision since this one was opened.
-      ...(editing ? { expected_revision: editing.revision } : {}),
-    };
+      ...(editing ? { expectedRevision: editing.revision } : {}),
+    }));
     try {
-      await fetchJson<WorkflowSubmissionResponse>(
+      await call(
+        WorkflowSubmissionResponseSchema,
         `/api/v1/workflow-submissions${editing ? `/${encodeURIComponent(editing.id)}` : ""}`,
-        { method: editing ? "PUT" : "POST", json: { ...json } },
+        { method: editing ? "PUT" : "POST", json },
       );
       navigate("/my-submissions/workflows");
     } catch (error) {
@@ -152,7 +157,7 @@ export class SubmitWorkflowPage extends View<State> {
           <p>
             ${editing
               ? `Saving replaces revision ${String(editing.revision)} with revision ${String(editing.revision + 1)} in the review queue.`
-              : "An admin reviews every submission before it appears in the catalog."}
+              : "WorkFort reviews every submission before it appears in the catalog."}
           </p>
         </void-page-head>
         ${editing ? nothing : kindSwitch("/submit", "/submit/workflow", "workflows")}
@@ -217,7 +222,7 @@ export class SubmitWorkflowPage extends View<State> {
 
         <void-section gap="stack">
           <void-section-head><h2>Submit</h2></void-section-head>
-          <void-field label="Note to the reviewer" error=${refused.get("note") ?? nothing}>
+          <void-field label="Note for the review" error=${refused.get("note") ?? nothing}>
             <void-textarea rows="3" maxlength="1000" .value=${note}
               @void-input=${(event: Event) => { this.set({ note: valueOf(event) }); }}></void-textarea>
             <void-field-helper>Never published</void-field-helper>

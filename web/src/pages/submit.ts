@@ -143,7 +143,7 @@ export class SubmitPage extends View<State> {
           <p>
             ${editing
               ? `Saving replaces revision ${String(editing.revision)} with revision ${String(editing.revision + 1)} in the review queue.`
-              : "An admin reviews every submission before it appears in the catalog."}
+              : "WorkFort reviews every submission before it appears in the catalog."}
           </p>
         </void-page-head>
         ${editing ? nothing : kindSwitch("/submit", "/submit/workflow", "apps")}
@@ -329,7 +329,7 @@ export class SubmitPage extends View<State> {
 
         <void-section gap="stack">
           <void-section-head><h2>Submit</h2></void-section-head>
-          <void-field label="Note to the reviewer" error=${refused.get("note") ?? nothing}>
+          <void-field label="Note for the review" error=${refused.get("note") ?? nothing}>
             <void-textarea rows="3" maxlength="1000" .value=${note}
               @void-input=${(event: Event) => { this.set({ note: valueOf(event) }); }}></void-textarea>
             <void-field-helper>Never published</void-field-helper>

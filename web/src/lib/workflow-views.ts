@@ -2,7 +2,7 @@
 // The parts of a workflow in words, for its own pages and for its review.
 import { html, nothing, svg, type TemplateResult } from "lit";
 import type { WorkflowBundle } from "@workfort/proto";
-import { abilitiesOf, instructionsOf, stepsOf, type Occurrence } from "./workflow";
+import { abilitiesOf, instructionsOf, stepsOf, type StepAction } from "./workflow";
 
 const PATHS = {
   steps: svg`<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />`,
@@ -23,24 +23,20 @@ const CHAT = new Set(["post_message", "gate_card"]);
 const WORK = new Set(["create_item", "transition", "update_fields", "link"]);
 const signOf = (action: string) => (AGENT.has(action) ? "agent" : CHAT.has(action) ? "chat" : WORK.has(action) ? "work" : "code");
 
-const occurrence = ({ where, text }: Occurrence) => html`
-  <div class="occurrence">
-    <p class="muted">${where.join(", ")}</p>
-    ${text === undefined ? nothing : html`<p class="quoted">${text}</p>`}
-  </div>`;
-
-/** Every action of a workflow, and all places where it is. */
-export const abilityList = (bundle: WorkflowBundle): TemplateResult => html`
-  <ul class="ruled">${abilitiesOf(bundle).map(({ action, sentence, isCareful, occurrences }) => html`
-    <li data-ability=${action} ?data-careful=${isCareful}>
-      ${sign(isCareful ? "warning" : signOf(action))}
-      <div>
-        <strong>${sentence}</strong>
-        ${occurrences.map(occurrence)}
-        ${action === "submit_job" ? html`<p class="muted">Nothing runs until you choose the job.</p>` : nothing}
-      </div>
-    </li>`)}
-  </ul>`;
+/** Every action of a workflow, each with one line about where it happens. */
+export const abilityList = (bundle: WorkflowBundle): TemplateResult => {
+  const total = bundle.steps.length;
+  return html`
+    <ul class="ruled">${abilitiesOf(bundle).map(({ action, sentence, isCareful, steps }) => html`
+      <li data-ability=${action} ?data-careful=${isCareful}>
+        ${sign(isCareful ? "warning" : signOf(action))}
+        <div>
+          <strong>${sentence}</strong>
+          <p class="muted">At ${steps} of ${total} ${total === 1 ? "step" : "steps"}${action === "submit_job" ? ". Nothing runs until you choose the job." : nothing}</p>
+        </div>
+      </li>`)}
+    </ul>`;
+};
 
 /** Every text that agents get, in full and as it is. */
 export const instructionList = (bundle: WorkflowBundle): TemplateResult => html`
@@ -51,9 +47,13 @@ export const instructionList = (bundle: WorkflowBundle): TemplateResult => html`
     </li>`)}
   </ul>`;
 
+const actionList = (actions: readonly StepAction[]) => actions.map(({ sentence, target, text }) => html`
+  <p class="muted">${sentence}${target.length > 0 ? `: ${target.join(", ")}` : nothing}</p>
+  ${text === undefined ? nothing : html`<p class="quoted">${text}</p>`}`);
+
 /** Every step, in order, with who does what. */
 export const stepList = (bundle: WorkflowBundle): TemplateResult => html`
-  <ol class="ruled">${stepsOf(bundle).map(({ name, approval, wakes, moves }, i) => html`
+  <ol class="ruled">${stepsOf(bundle).map(({ name, approval, wakes, moves, actions }, i) => html`
     <li data-step>
       <span class="step-number" aria-hidden="true">${i + 1}</span>
       <div>
@@ -67,8 +67,9 @@ export const stepList = (bundle: WorkflowBundle): TemplateResult => html`
           <div class="move">
             <p>${move.name} <span class="muted">→ ${move.to}</span>${move.who === undefined ? nothing : html`: ${move.who}`}</p>
             ${move.guard ? html`<p class="muted">Only if <code>${move.guard}</code></p>` : nothing}
-            ${move.actions.length > 0 ? html`<p class="muted">${move.actions.join(", ")}</p>` : nothing}
+            ${actionList(move.actions)}
           </div>`)}
+        ${actions.length > 0 ? html`<div class="move">${actionList(actions)}</div>` : nothing}
       </div>
     </li>`)}
   </ol>`;

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reviewing, delisting and transferring workflows.
 import { env } from "cloudflare:workers";
+import { ListWorkflowReviewsResponseSchema, WorkflowReviewResponseSchema, WorkflowSubmissionResponseSchema } from "@workfort/proto";
 import { describe, expect, it, vi } from "vitest";
-import type { ListWorkflowReviewsResponse, WorkflowReviewResponse, WorkflowSubmissionResponse } from "../../src/worker/workflow-wire";
 import { exampleWorkflow } from "../fixtures/workflow-vectors";
 import { block, COOKIE, send, signIn } from "./client";
-import { admin, approve, bundleNamed, bundlePath, catalog, edit, found, FULL, PATH, post, publish, publisher, QUEUE, read, refused, submissionOf, submit, upload } from "./workflows";
+import { admin, approve, bundleNamed, bundlePath, catalog, edit, found, FULL, messageOf, PATH, post, publish, publisher, QUEUE, read, refused, submissionOf, submit, upload } from "./workflows";
 
 describe("moderating workflows", () => {
   const audit = async () =>
@@ -15,11 +15,11 @@ describe("moderating workflows", () => {
     await publish();
     const other = bundleNamed("Other");
     const { id } = await submissionOf(submit(exampleWorkflow("purchases", { version: "0.2.0" }), { bundle: other }), 201);
-    const queue = await (await send(QUEUE, { token: admin })).json<ListWorkflowReviewsResponse>();
-    expect(queue.items.map(({ submission }) => submission.id)).toEqual([id]);
-    const review = await (await send(`${QUEUE}/${id}`, { token: admin })).json<WorkflowReviewResponse>();
-    expect([review.bundle, review.published_bundle]).toEqual([other, FULL]);
-    expect(review.review.published_workflow).toMatchObject({ version: "0.1.0" });
+    const queue = await messageOf(ListWorkflowReviewsResponseSchema, send(QUEUE, { token: admin }));
+    expect(queue.items.map(({ submission }) => submission?.id)).toEqual([id]);
+    const review = await messageOf(WorkflowReviewResponseSchema, send(`${QUEUE}/${id}`, { token: admin }));
+    expect([review.bundle, review.publishedBundle]).toEqual([other, FULL]);
+    expect(review.review?.publishedWorkflow).toMatchObject({ version: "0.1.0" });
     await edit(id, exampleWorkflow("purchases", { version: "0.3.0" }), { bundle: other });
     await refused(approve(id), 409, "stale_revision");
     await submissionOf(approve(id, 2));
@@ -31,10 +31,10 @@ describe("moderating workflows", () => {
   it("rejects with a reason", async () => {
     const { id } = await submissionOf(submit(), 201);
     await refused(post(`workflow-submissions/${id}/reject`, { revision: 1 }), 422, "invalid_request");
-    expect(await submissionOf(post(`workflow-submissions/${id}/reject`, { revision: 1, reason: "No" }))).toMatchObject({ status: "rejected", review_note: "No" });
+    expect(await submissionOf(post(`workflow-submissions/${id}/reject`, { revision: 1, reason: "No" }))).toMatchObject({ status: "rejected", reviewNote: "No" });
     await refused(approve(id), 409, "not_pending");
     expect((await catalog()).workflows).toEqual([]);
-    const rejected = await (await send(`${QUEUE}?status=rejected`, { token: admin })).json<ListWorkflowReviewsResponse>();
+    const rejected = await messageOf(ListWorkflowReviewsResponseSchema, send(`${QUEUE}?status=rejected`, { token: admin }));
     expect(rejected.total).toBe(1);
   });
 
@@ -55,13 +55,13 @@ describe("moderating workflows", () => {
     expect((await catalog()).workflows).toEqual([]);
     expect(await found("")).toEqual([]);
     for (const path of ["/api/v1/workflows/purchases", await bundlePath(FULL), icon.url]) expect((await read(path)).status, path).toBe(404);
-    expect((await (await send(`${PATH}/${id}`, { token: publisher })).json<WorkflowSubmissionResponse>()).submission.status).toBe("rejected");
+    expect((await messageOf(WorkflowSubmissionResponseSchema, send(`${PATH}/${id}`, { token: publisher }))).submission?.status).toBe("rejected");
     expect((await audit()).at(-1)).toMatchObject({ action: "delist", target_type: "workflow", target_id: "purchases" });
     await refused(submit(exampleWorkflow("purchases", { version: "0.2.0" }), {}, await signIn(2)), 403, "not_owner");
 
     const again = await submissionOf(submit(exampleWorkflow("purchases", { version: "0.2.0" })), 201);
-    const { review } = await (await send(`${QUEUE}/${again.id}`, { token: admin })).json<WorkflowReviewResponse>();
-    expect(review.warnings).toEqual([{ code: "previously_delisted", message: "This workflow was delisted: Unsafe" }]);
+    const { review } = await messageOf(WorkflowReviewResponseSchema, send(`${QUEUE}/${again.id}`, { token: admin }));
+    expect(review?.warnings).toMatchObject([{ code: "previously_delisted", message: "This workflow was delisted: Unsafe" }]);
     await submissionOf(approve(again.id));
     expect(await found("")).toEqual(["purchases"]);
   });

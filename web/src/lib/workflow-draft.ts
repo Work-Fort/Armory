@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The entry of a workflow while a publisher edits it, and its bundle.
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
-import type { WorkflowBundle } from "@workfort/proto";
+import { CatalogWorkflowSchema, toWireJson, type CatalogWorkflow, type WorkflowBundle } from "@workfort/proto";
 import { readBundle } from "../../../src/worker/workflow-bundle";
 import { validateWorkflow } from "../../../src/worker/workflow-manifest";
 import { problemsByPath } from "./draft";
@@ -23,7 +23,8 @@ const AUTHOR = ["name", "url"] as const;
 export const emptyWorkflow = (): WorkflowDraft => ({ text: { version: "0.1.0" }, pictures: [] });
 
 /** The draft of a submitted workflow. */
-export function draftFromWorkflow(workflow: JsonObject, bundle: string | undefined): WorkflowDraft {
+export function draftFromWorkflow(submitted: CatalogWorkflow, bundle: string | undefined): WorkflowDraft {
+  const workflow = toWireJson(CatalogWorkflowSchema, submitted) as JsonObject;
   const text: Record<string, string> = {};
   const read = (path: string, value: JsonValue | undefined) => {
     if (typeof value === "string") text[path] = value;

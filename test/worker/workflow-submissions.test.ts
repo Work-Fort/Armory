@@ -2,12 +2,12 @@
 // Workflows from their publisher, until their review.
 import { createScheduledController } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { ListMyWorkflowSubmissionsResponseSchema, WorkflowSubmissionResponseSchema } from "@workfort/proto";
 import { describe, expect, it } from "vitest";
 import worker from "../../src/worker/index";
-import type { ListMyWorkflowSubmissionsResponse, WorkflowSubmissionResponse } from "../../src/worker/workflow-wire";
 import { bundleWith, exampleWorkflow, fullBundle, minimalBundle } from "../fixtures/workflow-vectors";
 import { block, send, signIn } from "./client";
-import { admin, bundleNamed, count, edit, FULL, PATH, publish, publisher, QUEUE, refused, submissionOf, submit, upload } from "./workflows";
+import { admin, bundleNamed, count, edit, FULL, messageOf, PATH, publish, publisher, QUEUE, refused, submissionOf, submit, upload } from "./workflows";
 
 describe("submitting a workflow", () => {
   it("names every problem, and stores nothing of what it refuses", async () => {
@@ -83,7 +83,7 @@ describe("submitting a workflow", () => {
     expect(await count("workflow_bundles")).toBe(2);
     await worker.scheduled(createScheduledController(), env);
     expect(await count("workflow_bundles")).toBe(1);
-    const own = await (await send(`${PATH}/${id}`, { token: publisher })).json<WorkflowSubmissionResponse>();
+    const own = await messageOf(WorkflowSubmissionResponseSchema, send(`${PATH}/${id}`, { token: publisher }));
     expect(own.bundle).toBe(other);
     expect((await send(`${PATH}/${id}`, { token: admin })).status).toBe(200);
     expect((await send(`${PATH}/${id}`, { token: await signIn(3) })).status).toBe(404);
@@ -95,7 +95,7 @@ describe("submitting a workflow", () => {
     expect(await submissionOf(send(`${PATH}/${id}/withdraw`, { method: "POST", token: publisher }))).toMatchObject({ status: "withdrawn" });
     await refused(send(`${PATH}/${id}/withdraw`, { method: "POST", token: publisher }), 409, "not_pending");
     await refused(edit(id, exampleWorkflow()), 409, "not_pending");
-    const mine = await (await send(`${PATH}/mine`, { token: publisher })).json<ListMyWorkflowSubmissionsResponse>();
+    const mine = await messageOf(ListMyWorkflowSubmissionsResponseSchema, send(`${PATH}/mine`, { token: publisher }));
     expect([mine.total, mine.items.map((item) => item.id)]).toEqual([1, [id]]);
   });
 });

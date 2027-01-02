@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What a workflow may do, what it tells agents and who does what. It all comes from the
 // bundle, and never from what the publisher says about it.
-import type { WorkflowBundle, WorkflowBundleHook } from "@workfort/proto";
+import type { WorkflowBundle } from "@workfort/proto";
 import { readBundle } from "../../../src/worker/workflow-bundle";
 
 /** What an action is called, in the order of the list. Those that need care come last. */
@@ -16,6 +16,10 @@ const SENTENCES = {
   transition: "Move work items to another step",
   update_fields: "Change details of work items",
   link: "Connect work items",
+  close_without_publishing: "Close work items without publishing",
+  rework_open_pr: "Send work back while its pull request is open",
+  rework_from_review: "Send work back after a review",
+  require_reason: "Ask for a reason before moving on",
   require_commits: "Checks that there is new code before moving on",
   publish_branch: "Upload code to the code host",
   open_pr: "Open a pull request",
@@ -34,10 +38,17 @@ const CAREFUL: ReadonlySet<string> = new Set(["merge_pr", "promote_release", "su
 export const sentenceOf = (action: string) =>
   Object.hasOwn(SENTENCES, action) ? SENTENCES[action as keyof typeof SENTENCES] : action;
 
-/** One place in the bundle where an action is. */
-export interface Occurrence {
-  /** The names of the step, transition or rule, and of whom or what it is for. */
-  where: string[];
+/** One action at one place in the bundle. */
+interface Effect {
+  action: string;
+  /** The keys of the steps where it can happen. */
+  steps: readonly string[];
+  /** The key of its transition, if it goes with one. */
+  transition?: string;
+  /** The name of the step, transition or rule that it is in. */
+  at: string;
+  /** Whom or what it is for. */
+  target: string[];
   /** The author's text that goes out with it, in full. */
   text?: string | undefined;
 }
@@ -46,7 +57,8 @@ export interface Ability {
   action: string;
   sentence: string;
   isCareful: boolean;
-  occurrences: Occurrence[];
+  /** At how many steps it can happen. */
+  steps: number;
 }
 
 /** The text of a slot that people see. An unknown one can't be in a checked bundle. */
@@ -60,57 +72,83 @@ const stepName = (bundle: WorkflowBundle, key: string) => bundle.steps.find((ite
 const assignments = (fields: Record<string, string>) => Object.entries(fields).map(([name, value]) => `${name}: ${value}`).join("\n");
 const lines = (...parts: string[]) => parts.filter((part) => part !== "").join("\n") || undefined;
 
-/** Everything a workflow may do, each action once, with every place where it does it. */
-export function abilitiesOf(bundle: WorkflowBundle): Ability[] {
-  const found = new Map<string, Occurrence[]>();
-  const add = (action: string, where: string[], text?: string) => {
-    found.set(action, [...(found.get(action) ?? []), { where, text }]);
-  };
+const isBalanced = (text: string) => {
+  const count = (pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  return count(/"/g) % 2 === 0 && count(/[([{]/g) === count(/[)\]}]/g);
+};
+
+/**
+ * The step that a filter of a rule asks for, such as `step == "approval"`, alone or with
+ * other conditions. Undefined for everything that could mean something else, so that the
+ * page never says that a rule acts at fewer steps than it does.
+ */
+function stepOfFilter(when: string): string | undefined {
+  if (/['\\?]|\|\||\/\//.test(when)) return undefined;
+  const conditions = when.split("&&");
+  if (!conditions.every(isBalanced)) return undefined;
+  return conditions.map((condition) => /^\s*(?:item\.)?step\s*==\s*"([^"]*)"\s*$/.exec(condition)?.[1]).find((step) => step !== undefined);
+}
+
+/** Everything a workflow does, in the order of the bundle. */
+function effectsOf(bundle: WorkflowBundle): Effect[] {
   const slot = slotLabels(bundle);
+  const everyStep = bundle.steps.map(({ key }) => key);
+  const wakes = bundle.steps.flatMap(({ key, name, timedWake }): Effect[] =>
+    timedWake ? [{ action: "timed_wake", steps: [key], at: name, target: slot(timedWake.agentSlot), text: timedWake.prompt }] : []);
 
-  for (const { name, timedWake } of bundle.steps) {
-    if (timedWake) add("timed_wake", [name, ...slot(timedWake.agentSlot)], timedWake.prompt);
-  }
-  for (const { action, transition, channelSlot, jobSlot, text, mentionField } of bundle.hooks) {
-    const at = transitionName(bundle, transition);
-    add(action, [at, ...slot(channelSlot), ...slot(jobSlot)], text || undefined);
-    // A mention can start an agent.
-    if (mentionField !== "") add("wake", [at, mentionField], text || undefined);
-  }
-  for (const { key, actions, failureNotice } of bundle.starterRules) {
-    for (const { kind } of actions) {
-      switch (kind.case) {
-        case "wake":
-          add("wake", [key, ...slot(kind.value.agentSlot)], kind.value.prompt);
-          break;
-        case "restartWorker":
-          add("restart_worker", [key]);
-          break;
-        case "post":
-          add("post_message", [key, ...slot(kind.value.channelSlot)], kind.value.text);
-          if (kind.value.mentionSlots.length > 0) add("wake", [key, ...kind.value.mentionSlots.flatMap(slot)], kind.value.text);
-          break;
-        case "gateCard":
-          add("gate_card", [key, ...slot(kind.value.channelSlot)],
-            lines(kind.value.question, ...kind.value.options.map(({ label }) => `• ${label}`)));
-          break;
-        case "createItem":
-          add("create_item", [key], lines(kind.value.title, kind.value.description, assignments(kind.value.fields)));
-          break;
-        case "transition":
-          add("transition", [key, transitionName(bundle, kind.value.transition)]);
-          break;
-        case "updateFields":
-          add("update_fields", [key], lines(assignments(kind.value.fields)));
-          break;
-        case "link":
-          add("link", [key, kind.value.type]);
-          break;
-      }
-    }
-    if (failureNotice !== "") add("post_message", [key], failureNotice);
-  }
+  const hooks = bundle.hooks.flatMap(({ action, transition, channelSlot, jobSlot, text, mentionField }): Effect[] => {
+    const from = bundle.transitions.find(({ key }) => key === transition)?.fromStep;
+    const place = { steps: from === undefined ? [] : [from], transition, at: transitionName(bundle, transition), text: text || undefined };
+    return [
+      { ...place, action, target: [...slot(channelSlot), ...slot(jobSlot)] },
+      // A mention can start an agent.
+      ...(mentionField === "" ? [] : [{ ...place, action: "wake", target: [mentionField] }]),
+    ];
+  });
 
+  const rules = bundle.starterRules.flatMap(({ key, when, actions, failureNotice }): Effect[] => {
+    const step = stepOfFilter(when);
+    const steps = step === undefined ? everyStep : everyStep.filter((other) => other === step);
+    const effect = (action: string, target: string[] = [], text?: string): Effect => ({ action, steps, at: key, target, text });
+    return [
+      ...actions.flatMap(({ kind }): Effect[] => {
+        switch (kind.case) {
+          case "wake":
+            return [effect("wake", slot(kind.value.agentSlot), kind.value.prompt)];
+          case "restartWorker":
+            return [effect("restart_worker")];
+          case "post": {
+            const { channelSlot, mentionSlots, text } = kind.value;
+            return [
+              effect("post_message", slot(channelSlot), text),
+              ...(mentionSlots.length > 0 ? [effect("wake", mentionSlots.flatMap(slot), text)] : []),
+            ];
+          }
+          case "gateCard":
+            return [effect("gate_card", slot(kind.value.channelSlot),
+              lines(kind.value.question, ...kind.value.options.map(({ label }) => `• ${label}`)))];
+          case "createItem":
+            return [effect("create_item", [], lines(kind.value.title, kind.value.description, assignments(kind.value.fields)))];
+          case "transition":
+            return [effect("transition", [transitionName(bundle, kind.value.transition)])];
+          case "updateFields":
+            return [effect("update_fields", [], lines(assignments(kind.value.fields)))];
+          case "link":
+            return [effect("link", [kind.value.type])];
+          default:
+            return [];
+        }
+      }),
+      ...(failureNotice === "" ? [] : [effect("post_message", [], failureNotice)]),
+    ];
+  });
+  return [...wakes, ...hooks, ...rules];
+}
+
+/** Everything a workflow may do, each action once. */
+export function abilitiesOf(bundle: WorkflowBundle): Ability[] {
+  const found = new Map<string, Set<string>>();
+  for (const { action, steps } of effectsOf(bundle)) found.set(action, new Set([...(found.get(action) ?? []), ...steps]));
   const rank = (action: string) => {
     const index = ORDER.indexOf(action);
     // One without a sentence comes before those that need care.
@@ -118,7 +156,7 @@ export function abilitiesOf(bundle: WorkflowBundle): Ability[] {
   };
   return [...found]
     .sort(([a], [b]) => rank(a) - rank(b))
-    .map(([action, occurrences]) => ({ action, sentence: sentenceOf(action), isCareful: CAREFUL.has(action), occurrences }));
+    .map(([action, steps]) => ({ action, sentence: sentenceOf(action), isCareful: CAREFUL.has(action), steps: steps.size }));
 }
 
 /** The abilities in one line, such as "Start agents, send messages, run a job". */
@@ -128,13 +166,23 @@ export function abilitySummary(abilities: readonly Ability[]): string {
   return [...new Set(short)].map((text, i) => (i === 0 ? text : text.charAt(0).toLowerCase() + text.slice(1))).join(", ");
 }
 
-/** Every text that an agent can get, in full. */
-export function instructionsOf(bundle: WorkflowBundle): Required<Occurrence>[] {
-  const isPrompt = (occurrence: Occurrence): occurrence is Required<Occurrence> => occurrence.text !== undefined;
-  return abilitiesOf(bundle)
-    .filter(({ action }) => action === "wake" || action === "timed_wake")
-    .flatMap(({ occurrences }) => occurrences.filter(isPrompt));
+const isWake = ({ action }: Effect) => action === "wake" || action === "timed_wake";
+
+export interface Instruction {
+  /** The name of the step, transition or rule, and who gets it. */
+  where: string[];
+  text: string;
 }
+
+/** Every text that an agent can get, in full. */
+export const instructionsOf = (bundle: WorkflowBundle): Instruction[] =>
+  effectsOf(bundle).filter(isWake).flatMap(({ at, target, text }) => (text === undefined ? [] : [{ where: [at, ...target], text }]));
+
+/** A text for people: "[title]" instead of a placeholder such as "{{item.title}}". */
+export const plainText = (text: string) => text.replace(/\{\{(.*?)\}\}/gs, (_, inside: string) => {
+  const [, literal, name = ""] = /^\s*(?:["']([^"']*)["']|([^\s|]+))/.exec(inside) ?? [];
+  return literal ?? `[${name.slice(name.lastIndexOf(".") + 1).replaceAll("_", " ")}]`;
+});
 
 export const instructionCount = (count: number) => (count === 1 ? "1 instruction" : `${String(count)} instructions`);
 
@@ -147,14 +195,21 @@ export function needsOf({ hooks, slots }: WorkflowBundle): string[] {
   ];
 }
 
+/** What WorkFort does at a step. */
+export interface StepAction {
+  sentence: string;
+  target: string[];
+  /** What it sends or writes. The texts for agents are in instructionsOf(). */
+  text: string | undefined;
+}
+
 export interface Move {
   name: string;
   to: string;
   /** Who may do it. Undefined if anybody may. */
   who: string | undefined;
   guard: string;
-  /** What WorkFort does then. */
-  actions: string[];
+  actions: StepAction[];
 }
 
 export interface StepRow {
@@ -163,12 +218,19 @@ export interface StepRow {
   /** Who is started at a set time. */
   wakes: string[] | undefined;
   moves: Move[];
+  /** What the rules do there. */
+  actions: StepAction[];
 }
 
 /** Every step in order, with who does what there. */
 export function stepsOf(bundle: WorkflowBundle): StepRow[] {
   const slot = slotLabels(bundle);
-  const hooksOf = (key: string): WorkflowBundleHook[] => bundle.hooks.filter(({ transition }) => transition === key);
+  const effects = effectsOf(bundle).filter(({ action }) => action !== "timed_wake");
+  const actionsOf = (isHere: (effect: Effect) => boolean) => effects.filter(isHere).map((effect): StepAction => ({
+    sentence: sentenceOf(effect.action),
+    target: effect.target,
+    text: isWake(effect) || effect.text === undefined ? undefined : plainText(effect.text),
+  }));
   return bundle.steps.map(({ key, name, approval, timedWake }) => ({
     name,
     approval: approval && {
@@ -189,8 +251,9 @@ export function stepsOf(bundle: WorkflowBundle): StepRow[] {
       to: stepName(bundle, move.toStep),
       who: slot(move.requiredRoleSlot)[0],
       guard: move.guard,
-      actions: hooksOf(move.key).map(({ action }) => sentenceOf(action)),
+      actions: actionsOf(({ transition }) => transition === move.key),
     })),
+    actions: actionsOf(({ steps, transition }) => transition === undefined && steps.includes(key)),
   }));
 }
 

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Publishers' own submissions of workflows, with the rules of submissions.ts. Nothing here
 // changes a published workflow: only the approval of a revision does.
-import { create, toJson, type JsonObject } from "@bufbuild/protobuf";
-import { CatalogWorkflowSchema, fromWireJson, toWireJsonString, WorkflowPreviewSummarySchema } from "@workfort/proto";
+import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
+import {
+  CatalogWorkflowSchema, fromWireJson, ListMyWorkflowSubmissionsResponseSchema, toWireJsonString, WorkflowPreviewSummarySchema,
+  WorkflowSubmissionResponseSchema, type WorkflowSubmissionSchema,
+} from "@workfort/proto";
 import { readJson } from "./body";
 import type { ManifestError } from "./manifest";
 import { errorResponse, notFound, type ProblemErrorInit } from "./responses";
@@ -11,14 +14,11 @@ import {
   ALLOWED, checksOf, checkValues, notOwner, notPending, readExtras, refusal, REVISIONS_MAX, staleRevision,
   tooManyRevisions, WORKFLOWS, type Checks,
 } from "./submission-rules";
-import { JSON_TYPE, readPaging, sha256Hex, WRITE_OPTIONS } from "./wire";
+import { JSON_TYPE, messageJson, readPaging, sha256Hex } from "./wire";
 import { readBundle } from "./workflow-bundle";
 import { catalogWorkflow, type WorkflowRow } from "./workflow-catalog";
 import { validateWorkflow } from "./workflow-manifest";
 import { previewSummary } from "./workflow-summary";
-import type {
-  ListMyWorkflowSubmissionsResponse, WorkflowSubmission, WorkflowSubmissionResponse,
-} from "./workflow-wire";
 
 /** A bundle of 512 KiB inside a JSON string, where each quote takes two bytes, and its entry. */
 const BODY_MAX = 1536 * 1024;
@@ -56,33 +56,29 @@ const SELECT_WITH_BUNDLE = selectWorkflowSubmissions(BUNDLE_TEXT);
 const selectOwn = (env: Cloudflare.Env, id: string, user: User) =>
   env.DB.prepare(`${SELECT_SUBMISSIONS} WHERE s.id = ? AND s.submitter_github_id = ?`).bind(id, user.id);
 
-/** `body` is one of the types of workflow-wire.ts. */
-export const jsonResponse = (body: object, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": JSON_TYPE } });
+export const messageResponse = <Desc extends DescMessage>(schema: Desc, message: MessageInitShape<Desc>, status = 200) =>
+  new Response(messageJson(schema, message), { status, headers: { "Content-Type": JSON_TYPE } });
 
-export const workflowJson = async (row: WorkflowRow, origin: string) =>
-  toJson(CatalogWorkflowSchema, await catalogWorkflow(row, origin), WRITE_OPTIONS) as JsonObject;
-
-export const workflowSubmission = async (row: WorkflowSubmissionRow, origin: string): Promise<WorkflowSubmission> => ({
+export const workflowSubmission = async (row: WorkflowSubmissionRow, origin: string) => ({
   id: row.id,
   status: row.status,
   revision: row.revision,
-  workflow: await workflowJson(row, origin),
+  workflow: await catalogWorkflow(row, origin),
   ...(row.note !== null && { note: row.note }),
-  ...(row.review_note !== null && { review_note: row.review_note }),
-  created_at: row.created_at,
-  updated_at: row.updated_at,
-  submitter_github_id: String(row.submitter_github_id),
-  submitter_github_login: row.submitter_github_login,
-  ...(row.icon_sha256 !== null && { icon_sha256: row.icon_sha256 }),
-});
+  ...(row.review_note !== null && { reviewNote: row.review_note }),
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  submitterGithubId: BigInt(row.submitter_github_id),
+  submitterGithubLogin: row.submitter_github_login,
+  ...(row.icon_sha256 !== null && { iconSha256: row.icon_sha256 }),
+}) satisfies MessageInitShape<typeof WorkflowSubmissionSchema>;
 
 export async function workflowSubmissionResponse(request: Request, row: unknown, status = 200): Promise<Response> {
   const { bundle, ...stored } = row as WorkflowSubmissionRow & { bundle?: string | null };
-  return jsonResponse({
+  return messageResponse(WorkflowSubmissionResponseSchema, {
     submission: await workflowSubmission(stored, new URL(request.url).origin),
     ...(typeof bundle === "string" && { bundle }),
-  } satisfies WorkflowSubmissionResponse, status);
+  }, status);
 }
 
 interface Draft extends WorkflowRow {
@@ -124,7 +120,8 @@ async function usableImages(env: Cloudflare.Env, user: User, id: string, wanted:
 
 /**
  * Checks the body of a new submission or, with the `edited` workflow's ID, of an
- * edit. Returns the response that refuses it if it is not valid.
+ * edit: a SubmitWorkflowRequest. Decoding it would drop the keys that it must not have,
+ * so the JSON is checked instead. Returns the response that refuses it if it is not valid.
  */
 async function readDraft(request: Request, env: Cloudflare.Env, user: User, edited?: string): Promise<Draft | Response> {
   const body = await readJson(request, BODY_MAX);
@@ -334,12 +331,12 @@ export async function listMyWorkflowSubmissions(request: Request, env: Cloudflar
       `${SELECT_SUBMISSIONS} WHERE s.submitter_github_id = ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`,
     ).bind(user.id, limit, (page - 1) * limit),
   ]);
-  return jsonResponse({
+  return messageResponse(ListMyWorkflowSubmissionsResponseSchema, {
     items: await Promise.all(((rows?.results ?? []) as WorkflowSubmissionRow[]).map((row) => workflowSubmission(row, origin))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
-  } satisfies ListMyWorkflowSubmissionsResponse);
+  });
 }
 
 /**

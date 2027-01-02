@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reviewing submissions of workflows and managing the published ones, as moderation.ts
 // does for apps. The search index follows workflows through its triggers.
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import { ListWorkflowReviewsResponseSchema, WorkflowReviewResponseSchema, type WorkflowReviewSchema } from "@workfort/proto";
 import { AUDITED, audited } from "./audit";
 import { namedUser } from "./auth";
 import { Fields } from "./body";
@@ -9,11 +11,11 @@ import { errorResponse, notFound } from "./responses";
 import { bootstrapAdmins, type User } from "./session";
 import { BLOCKED, decisionRefusal, notOwnerOf, pendingIdsOf, WORKFLOWS, type Decided } from "./submission-rules";
 import { readPaging } from "./wire";
+import { catalogWorkflow } from "./workflow-catalog";
 import {
-  BUNDLE_TEXT, jsonResponse, selectWorkflowSubmissions, versionTaken, workflowJson, workflowSubmission,
-  workflowSubmissionResponse, type WorkflowSubmissionRow,
+  BUNDLE_TEXT, messageResponse, selectWorkflowSubmissions, versionTaken, workflowSubmission, workflowSubmissionResponse,
+  type WorkflowSubmissionRow,
 } from "./workflow-submissions";
-import type { ListWorkflowReviewsResponse, WorkflowReview, WorkflowReviewResponse } from "./workflow-wire";
 
 interface ReviewRow extends WorkflowSubmissionRow {
   published_manifest_json: string | null;
@@ -33,9 +35,9 @@ const SELECT_REVIEW = selectWorkflowSubmissions(
   PUBLISHED,
 );
 
-async function review(row: ReviewRow, origin: string): Promise<WorkflowReview> {
+async function review(row: ReviewRow, origin: string) {
   const isPublished = row.published_manifest_json !== null && row.workflow_status === "published";
-  const warnings: WorkflowReview["warnings"] = [];
+  const warnings: { code: string; message: string }[] = [];
   if (row.workflow_status === "delisted") {
     warnings.push({
       code: "previously_delisted", message: `This workflow was delisted: ${row.delist_reason ?? "no reason was recorded"}`,
@@ -48,12 +50,12 @@ async function review(row: ReviewRow, origin: string): Promise<WorkflowReview> {
   return {
     submission: await workflowSubmission(row, origin),
     ...(isPublished && {
-      published_workflow: await workflowJson({
+      publishedWorkflow: await catalogWorkflow({
         manifest_json: row.published_manifest_json ?? "", icon_sha256: row.published_icon_sha256, icon_ext: row.published_icon_ext,
       }, origin),
     }),
     warnings,
-  };
+  } satisfies MessageInitShape<typeof WorkflowReviewSchema>;
 }
 
 /** GET /api/v1/admin/workflow-submissions: the longest waiting first, or the last reviewed first. */
@@ -73,12 +75,12 @@ export async function listWorkflowReviews(request: Request, env: Cloudflare.Env)
     env.DB.prepare(`${SELECT_REVIEWS} WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(status, limit, (page - 1) * limit),
   ]);
-  return jsonResponse({
+  return messageResponse(ListWorkflowReviewsResponseSchema, {
     items: await Promise.all(((rows?.results ?? []) as ReviewRow[]).map((row) => review(row, origin))),
     total: (count?.results[0] as { total: number } | undefined)?.total ?? 0,
     page,
     limit,
-  } satisfies ListWorkflowReviewsResponse);
+  });
 }
 
 /** GET /api/v1/admin/workflow-submissions/{id} */
@@ -87,11 +89,11 @@ export async function readWorkflowReview(request: Request, env: Cloudflare.Env, 
     .bind(id)
     .first<ReviewRow & { bundle: string | null; published_bundle: string | null }>();
   if (!row) return notFound();
-  return jsonResponse({
+  return messageResponse(WorkflowReviewResponseSchema, {
     review: await review(row, new URL(request.url).origin),
     ...(row.bundle !== null && { bundle: row.bundle }),
-    ...(row.published_bundle !== null && { published_bundle: row.published_bundle }),
-  } satisfies WorkflowReviewResponse);
+    ...(row.published_bundle !== null && { publishedBundle: row.published_bundle }),
+  });
 }
 
 const NOT_OWNER = notOwnerOf(WORKFLOWS);

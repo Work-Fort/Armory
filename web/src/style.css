@@ -160,6 +160,39 @@ code {
   color: var(--void-color-text-secondary);
 }
 
+/* White on these has a contrast of at least 4.5 to 1. */
+.app-icon[data-category] {
+  color: #fff;
+}
+
+.app-icon[data-category="finance"] {
+  background: #be185d;
+}
+
+.app-icon[data-category="operations"] {
+  background: #b45309;
+}
+
+.app-icon[data-category="people"] {
+  background: #0f766e;
+}
+
+.app-icon[data-category="design"] {
+  background: #6d28d9;
+}
+
+.app-icon[data-category="development"] {
+  background: #1d4ed8;
+}
+
+.app-icon[data-category="support"] {
+  background: #475569;
+}
+
+.app-icon[data-category="planning"] {
+  background: #a16207;
+}
+
 .app-icon svg {
   width: 60%;
   height: 60%;
@@ -289,7 +322,6 @@ armory-catalog void-page-head > p {
 /* The link of the title covers the card. The button and its list are above it. */
 .more-tags {
   position: relative;
-  margin-inline-start: auto;
   z-index: 1;
 }
 
@@ -342,6 +374,18 @@ armory-catalog void-page-head > p {
 .review-head p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* The size of the other page titles: the theme has it only for an h1 right in the head. */
+.detail-title h1 {
+  font-size: var(--void-type-title-size);
+  font-weight: var(--void-type-title-weight);
+  line-height: var(--void-type-title-leading);
+  letter-spacing: var(--void-type-title-tracking);
+}
+
+.detail-title h1 + p {
+  margin-block-start: var(--void-space-2);
 }
 
 .detail {
@@ -559,16 +603,11 @@ armory-workflows .catalog-category {
   box-shadow: 0 0 0 1px var(--void-color-success);
 }
 
-/* All sizes in the picture are in em, which follows its width. So the small ones look the same. */
+/* All sizes in the picture are in em, which follows its width. So it looks the same in every size. */
 .pv {
   font-size: 1.45cqw;
   line-height: 1.45;
   cursor: default;
-}
-
-/* The large one shows everything, and stays readable on a phone. */
-.preview-frame .pv {
-  font-size: max(1.45cqw, 0.5rem);
 }
 
 .preview-frame .pv-page {
@@ -821,7 +860,6 @@ armory-workflows .catalog-category {
   margin: 0;
 }
 
-.occurrence,
 .move {
   display: grid;
   gap: var(--void-space-1);
@@ -1113,6 +1151,11 @@ armory-workflow-queue void-segmented-control {
 
   .preview-thumbs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Two rows of two, and not one alone in the second row. */
+  .preview-thumbs:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .rows a {

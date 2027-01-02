@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, nothing } from "lit";
-import type { ListMyWorkflowSubmissionsResponse, WorkflowSubmission, WorkflowSubmissionResponse } from "../../../src/worker/workflow-wire";
-import { fetchJson, query } from "../lib/api";
+import {
+  ListMyWorkflowSubmissionsResponseSchema, WorkflowSubmissionResponseSchema, type ListMyWorkflowSubmissionsResponse, type WorkflowSubmission,
+} from "@workfort/proto";
+import { call, query } from "../lib/api";
 import { ListView, type ListState } from "../lib/list-view";
 import { session } from "../lib/session";
-import { appIcon, date, empty, failure, kindSwitch, publisherGate, statusState } from "../lib/view";
+import { date, empty, failure, kindSwitch, publisherGate, statusState } from "../lib/view";
+import { workflowIcon } from "../lib/workflow-icon";
 
 interface State extends ListState<ListMyWorkflowSubmissionsResponse> {
   /** The submission to withdraw, while the publisher confirms it. */
@@ -27,14 +30,14 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
   }
 
   protected fetchPage(page: number) {
-    return fetchJson<ListMyWorkflowSubmissionsResponse>(`${PATH}/mine${query({ page, limit: 20 })}`, { signal: this.signal });
+    return call(ListMyWorkflowSubmissionsResponseSchema, `${PATH}/mine${query({ page, limit: 20 })}`, { signal: this.signal });
   }
 
   private readonly withdraw = () =>
     this.attempt(
       async () => {
         const id = this.state.withdrawing?.id ?? "";
-        await fetchJson<WorkflowSubmissionResponse>(`${PATH}/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
+        await call(WorkflowSubmissionResponseSchema, `${PATH}/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
         this.set({ withdrawing: undefined, withdrawError: undefined });
         await this.load();
       },
@@ -48,13 +51,13 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
       <void-page width="column">
         <void-page-head>
           <h1>My submissions</h1>
-          <p>The workflows you submitted, and what the reviewers said.</p>
+          <p>The workflows you submitted and their review status.</p>
           <void-actions><void-button variant="filled"><a href="/submit/workflow">Share a workflow</a></void-button></void-actions>
         </void-page-head>
         ${kindSwitch("/my-submissions", "/my-submissions/workflows", "workflows")}
         ${publisherGate("Your submissions are listed here after you sign in.") ?? this.renderPage()}
         <void-dialog size="sm" ?open=${withdrawing !== undefined} @void-close=${close}>
-          <void-dialog-title>Withdraw ${withdrawing?.workflow.label}?</void-dialog-title>
+          <void-dialog-title>Withdraw ${withdrawing?.workflow?.label}?</void-dialog-title>
           <void-dialog-description>
             It leaves the review queue. A version that is already published stays in the catalog.
           </void-dialog-description>
@@ -77,12 +80,12 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
     const id = encodeURIComponent(item.id);
     return html`
       <article class="submission">
-        ${appIcon(typeof workflow.icon_url === "string" ? workflow.icon_url : undefined)}
+        ${workflowIcon(workflow)}
         <div class="submission-main">
-          <h2>${workflow.label} <span class="muted">${workflow.version}</span></h2>
-          <p class="muted">Revision ${item.revision} · submitted ${date(item.created_at)} · updated ${date(item.updated_at, { time: true })}</p>
-          ${item.review_note
-            ? html`<div class="review-note"><strong>Reviewer's note</strong><p class="prewrap">${item.review_note}</p></div>`
+          <h2>${workflow?.label} <span class="muted">${workflow?.version}</span></h2>
+          <p class="muted">Revision ${item.revision} · submitted ${date(item.createdAt)} · updated ${date(item.updatedAt, { time: true })}</p>
+          ${item.reviewNote
+            ? html`<div class="review-note"><strong>Review result</strong><p class="prewrap">${item.reviewNote}</p></div>`
             : nothing}
         </div>
         <div class="submission-side">

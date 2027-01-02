@@ -80,7 +80,7 @@ function block(bundle: WorkflowBundle, item: WorkflowPreviewExample, { type, lab
     case "progress": {
       const percent = Math.min(100, Math.max(0, Number(value)));
       return value === "" ? nothing : titled(html`
-        <span class="pv-progress"><span style=${`width:${String(percent)}%`}></span></span><span class="pv-muted">${value} %</span>`);
+        <span class="pv-progress"><span style=${`width:${String(percent)}%`}></span></span><span class="pv-muted">${value}%</span>`);
     }
     case "links":
       return titled(links.map((link) => html`<span>${link.label} <span class="pv-muted">${URL.canParse(link.url) ? new URL(link.url).host : ""}</span></span>`));

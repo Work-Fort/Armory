@@ -95,6 +95,10 @@ interface PublishedState {
 export abstract class PublishedView extends ListView<PublishedList, ListState<PublishedList> & PublishedState> {
   protected abstract readonly names: { one: string; many: string; notice: string };
   /** The list of the public API. */
+  protected icon(entry: Published) {
+    return appIcon(entry.iconUrl);
+  }
+
   protected abstract search(query: string): Promise<PublishedList>;
   protected state: ListState<PublishedList> & PublishedState = {
     q: "", reason: "", user: { id: "", login: "" }, busy: false, done: "", delisted: new Set(),
@@ -166,7 +170,7 @@ export abstract class PublishedView extends ListView<PublishedList, ListState<Pu
           <tbody>
             ${list.items.map(({ entry, ownerLogin, updatedAt }) => entry === undefined ? nothing : html`
               <tr>
-                <td><a class="app-link" href=${`/${this.names.many}/${entry.id}`}>${appIcon(entry.iconUrl)}<span>${entry.label} <span class="muted">${entry.version}</span></span></a></td>
+                <td><a class="app-link" href=${`/${this.names.many}/${entry.id}`}>${this.icon(entry)}<span>${entry.label} <span class="muted">${entry.version}</span></span></a></td>
                 <td>${ownerLogin}</td>
                 <td>${entry.category}</td>
                 <td class="nowrap">${date(updatedAt)}</td>

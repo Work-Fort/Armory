@@ -17,7 +17,7 @@ export const WORKFLOW_KEYS = [
 const PICTURE_KEYS = ["digest", "alt"] as const;
 /** What Armory writes itself. */
 export const ARMORY_KEYS = [
-  "icon_url", "bundle_digest", "bundle_size_bytes", "bundle_url", "preview_summary", "entry_digest",
+  "icon_url", "bundle_digest", "bundle_size_bytes", "bundle_url", "preview_summary", "entry_digest", "security_scan",
 ] as const;
 
 /** "sha256" is the start of the address of every bundle. */

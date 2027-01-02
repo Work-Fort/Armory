@@ -16,7 +16,7 @@ describe("TestArmoryWorkflowManifestAndDigest: publishing", () => {
     const picture = await upload(publisher, 2);
     const workflow = exampleWorkflow("purchases", { preview_assets: [{ digest: `sha256:${picture.sha256}`, alt: "The board" }] });
     const pending = await submissionOf(submit(workflow, { icon_sha256: icon.sha256, note: "Hello" }), 201);
-    expect(pending).toMatchObject({ status: "pending", revision: 1, note: "Hello", submitter_github_id: "1", submitter_github_login: "alice", icon_sha256: icon.sha256 });
+    expect(pending).toMatchObject({ status: "pending", revision: 1, note: "Hello", submitterGithubId: 1n, submitterGithubLogin: "alice", iconSha256: icon.sha256 });
     const path = await bundlePath(FULL);
 
     // Nothing is public before its review.

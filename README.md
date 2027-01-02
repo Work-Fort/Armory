@@ -84,7 +84,6 @@ For the web app on the same origin only: no CORS and `Cache-Control: no-store`. 
 - **Who may do what** comes from `requirePublisher` or `currentUser` in `src/worker/session.ts`, which read admin rights and blocks from D1 on every request.
 - **Limits and ownership** are checked inside the SQL statement that writes, so simultaneous requests can't get past them.
 - **Icons** that no app, workflow or submission uses are deleted a day after their last upload, by the hourly cron trigger in `wrangler.toml`. It also deletes workflow bundles that nothing uses any more.
-- **Workflow submissions** have no messages in Proto yet. Their types are in `src/worker/workflow-wire.ts`, which the web app shares.
 
 ## Admin API
 

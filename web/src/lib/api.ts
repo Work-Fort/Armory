@@ -71,12 +71,6 @@ export async function call<Desc extends DescMessage>(
   return fromWireJson(schema, (await response.json()) as JsonValue);
 }
 
-/** Sends a request whose answer has no Proto message, but a type of workflow-wire.ts. */
-export async function fetchJson<Body>(path: string, options: RequestOptions = {}): Promise<Body> {
-  const response = await send(path, options);
-  return (await response.json()) as Body;
-}
-
 /** Sends a request whose answer has no body. */
 export async function run(path: string, options: RequestOptions): Promise<void> {
   await send(path, options);

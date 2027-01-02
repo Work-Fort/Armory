@@ -57,6 +57,11 @@ export abstract class BrowseView extends View<State> {
   protected abstract readonly names: Names;
   /** The link for when nothing is published yet. */
   protected abstract readonly first: TemplateResult;
+  /** The icon of an entry. */
+  protected icon(entry: Entry): TemplateResult {
+    return appIcon(entry.iconUrl);
+  }
+
   protected abstract fetchPage(search: string, signal: AbortSignal): Promise<Found>;
   private request: AbortController | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -180,7 +185,7 @@ export abstract class BrowseView extends View<State> {
     return html`
       ${count}
       <void-card-grid aria-busy=${busy ? "true" : "false"}>
-        ${repeat(list.items, (item) => item?.id, (item, i) => card(item, entry, tags[i] ?? []))}
+        ${repeat(list.items, (item) => item?.id, (item, i) => item && card(item, this.icon(item), entry, tags[i] ?? []))}
       </void-card-grid>
       ${pager(list, (page) => {
         this.show({ page });
@@ -189,13 +194,12 @@ export abstract class BrowseView extends View<State> {
   }
 }
 
-function card(item: Entry | undefined, path: string, tags: readonly string[]) {
-  if (!item) return nothing;
+function card(item: Entry, icon: TemplateResult, path: string, tags: readonly string[]) {
   const author = item.author?.name;
   return html`
     <void-card class="app-card">
       <void-card-header>
-        ${appIcon(item.iconUrl)}
+        ${icon}
         <void-card-title><a href=${`${path}${item.id}`}>${item.label}</a></void-card-title>
         <void-card-description>${item.tagline}</void-card-description>
       </void-card-header>
