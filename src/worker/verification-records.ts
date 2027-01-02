@@ -48,6 +48,10 @@ const ranked = (condition: string) => `
     ORDER BY ${latestFirst("l")}) AS place
   FROM verification_records AS l WHERE ${condition}`;
 
+/** Selects the `id` of the latest stable record for each platform manifest of a revision, whose ID is an SQL expression. */
+export const latestStable = (revisionId: string) =>
+  `SELECT stable.id FROM (${ranked(`l.submission_revision_id = ${revisionId} AND l.shell_channel = 'stable'`)}) AS stable WHERE stable.place = 1`;
+
 /** The checks in the missing coverage of a report, as SQL for a JSON list. */
 const checksOf = (alias: string) => `json((
   SELECT json_group_array(DISTINCT json_extract(m.value, '$.check'))

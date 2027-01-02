@@ -86,8 +86,12 @@ export function query(values: Record<string, string | number | undefined>): stri
   return text && `?${text}`;
 }
 
+/** The limits of a publisher. */
+const LIMITS = ["too_many_pending", "daily_limit", "too_many_revisions"];
+
 /** An error as a sentence for the page. */
 export function errorText(error: unknown): string {
+  if (error instanceof ApiError && LIMITS.includes(error.code)) return "You've reached the limit for now.";
   const text = error instanceof Error ? error.message : "Something went wrong.";
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

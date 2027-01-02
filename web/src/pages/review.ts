@@ -3,13 +3,14 @@
 import { create } from "@bufbuild/protobuf";
 import { html, nothing } from "lit";
 import {
-  ApproveSubmissionRequestSchema, GetAdminSubmissionResponseSchema, RejectSubmissionRequestSchema, SubmissionResponseSchema,
+  GetAdminSubmissionResponseSchema, RejectSubmissionRequestSchema, SubmissionResponseSchema,
   toWireJson, type AdminSubmissionReview, type VerificationSummary,
 } from "@workfort/proto";
 import { call } from "../lib/api";
-import { DecisionView, type Decision, type DecisionState } from "../lib/decision";
+import { approvalJson, DecisionView, type Decision, type DecisionState } from "../lib/decision";
 import { diffApps, type DiffRow } from "../lib/diff";
 import "../lib/verification-dialog";
+import { loadScan } from "../lib/scan-review";
 import {
   backLink, appIcon, comparisonBadge, coverageLabels, date, failure, loading, outcomeBadge, statusState,
 } from "../lib/view";
@@ -49,22 +50,24 @@ export class ReviewPage extends DecisionView<State> {
   protected readonly load = () =>
     this.attempt(
       async () => {
-        const { review } = await call(GetAdminSubmissionResponseSchema, this.path, { signal: this.signal });
+        const [{ review }, scan] = await Promise.all([
+          call(GetAdminSubmissionResponseSchema, this.path, { signal: this.signal }), loadScan(this.path, this.signal),
+        ]);
         if (!review?.submission) throw new Error("The answer has no submission.");
-        this.set({ review, error: undefined });
+        this.set({ review, scan, error: undefined });
       },
       (error) => { this.set({ error }); },
     );
 
   protected get decided() {
     const { submission } = this.state.review ?? {};
-    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin };
+    return submission && { revision: submission.revision, id: String(submission.submitterGithubId), login: submission.submitterGithubLogin, status: submission.status };
   }
 
-  protected async send(decision: Decision, revision: number, message: string): Promise<void> {
+  protected async send(decision: Decision, revision: number, message: string, exception: string): Promise<void> {
     const json =
       decision === "approve"
-        ? toWireJson(ApproveSubmissionRequestSchema, create(ApproveSubmissionRequestSchema, { revision, ...(message ? { note: message } : {}) }))
+        ? approvalJson(revision, message, exception)
         : toWireJson(RejectSubmissionRequestSchema, create(RejectSubmissionRequestSchema, { revision, reason: message }));
     await call(SubmissionResponseSchema, `${this.path}/${decision}`, { method: "POST", json });
   }
@@ -79,7 +82,7 @@ export class ReviewPage extends DecisionView<State> {
     const rows = diffApps(publishedApp, app);
     const changed = rows.filter(({ change }) => change !== "same").length;
     const prominent = warnings.filter(({ code }) => PROMINENT[code] !== undefined);
-    const others = warnings.filter(({ code }) => PROMINENT[code] === undefined && code !== "verification_missing");
+    const others = warnings.filter(({ code }) => PROMINENT[code] === undefined && code !== "verification_missing" && !code.startsWith("security_"));
     return html`
       <void-stack gap="group">
         <void-stack gap="inside">
@@ -111,6 +114,7 @@ export class ReviewPage extends DecisionView<State> {
         </void-stack>
 
         ${this.renderVerification(review)}
+        ${this.renderScan()}
 
         <void-section>
           <void-section-head>

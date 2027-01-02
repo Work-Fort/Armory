@@ -3,12 +3,14 @@
 // the service that coordinated the run. The checks and their order are those of
 // workfort/armory/v1/verification.proto.
 import { IngestVerificationResponseSchema, ShellChannel, VerificationOutcome } from "@workfort/proto";
+import { reviewAutomatically } from "./automated-review";
 import { refuseBearer } from "./bearer";
 import { readAtMost } from "./body";
 import {
   canonicalBindings, evidenceBindings, readBindings, reportBindings, UNBOUND, type EvidenceBindings,
 } from "./evidence-bindings";
 import { errorResponse, methodNotAllowed, noStore, notFound, type ProblemErrorInit } from "./responses";
+import { APPS } from "./submission-rules";
 import { RECORD_COLUMNS, verificationRecord, type RecordRow } from "./verification-reads";
 import {
   compareBytes, latestFirst, publicEntry, publicFacts, selectPublic, type PublicRow,
@@ -50,7 +52,8 @@ function decodeReport(value: unknown): Uint8Array<ArrayBuffer> | undefined {
 const invalidRequest = (detail: string, errors?: ProblemErrorInit[]) =>
   errorResponse(422, "invalid_request", detail, { errors });
 
-async function readIngest(request: Request): Promise<Ingest | Response> {
+/** The body of a request that hands in a report of any type. */
+export async function readIngest(request: Request): Promise<Ingest | Response> {
   const body = await readAtMost(request, BODY_MAX);
   if (!body) return errorResponse(413, "too_large", `the body must be at most ${String(BODY_MAX)} bytes`);
   let json: unknown;
@@ -302,6 +305,12 @@ async function tryStore(
   return refuseState(current?.results[0] as SubmissionState | undefined, ingest);
 }
 
+/** The result can be the last one that the automated review of the app waited for. */
+async function reviewed(env: Cloudflare.Env, { submission_id }: Ingest, response: Response): Promise<Response> {
+  if (response.ok) await reviewAutomatically(env, APPS, submission_id);
+  return response;
+}
+
 async function ingestVerification(request: Request, env: Cloudflare.Env): Promise<Response> {
   // A session cookie never counts.
   const refused = await refuseBearer(request, env.VERIFICATION_INGEST_TOKENS, "the token may not hand in verifications");
@@ -310,7 +319,7 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
   if (ingest instanceof Response) return ingest;
 
   const existing = await selectRecord(env, ingest).first<StoredRow>();
-  if (existing) return retryResponse(existing, ingest);
+  if (existing) return reviewed(env, ingest, retryResponse(existing, ingest));
 
   if (ingest.report_type !== REPORT_TYPE) {
     return errorResponse(422, "unsupported_report", `report_type must be ${REPORT_TYPE}`);
@@ -345,7 +354,7 @@ async function ingestVerification(request: Request, env: Cloudflare.Env): Promis
   if (json !== UNBOUND && json !== canonicalBindings(reportBindings(read.report))) {
     return errorResponse(422, "evidence_mismatch", "bound_evidence is not exactly the evidence in the report");
   }
-  return store(env, ingest, read, trust);
+  return reviewed(env, ingest, await store(env, ingest, read, trust));
 }
 
 /**

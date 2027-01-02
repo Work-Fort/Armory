@@ -6,7 +6,7 @@ import {
 import { call, query } from "../lib/api";
 import { ListView, type ListState } from "../lib/list-view";
 import { session } from "../lib/session";
-import { date, empty, failure, kindSwitch, publisherGate, statusState } from "../lib/view";
+import { date, empty, failure, kindSwitch, publisherGate, reviewState } from "../lib/view";
 import { workflowIcon } from "../lib/workflow-icon";
 
 interface State extends ListState<ListMyWorkflowSubmissionsResponse> {
@@ -89,7 +89,7 @@ export class MineWorkflowsPage extends ListView<ListMyWorkflowSubmissionsRespons
             : nothing}
         </div>
         <div class="submission-side">
-          ${statusState(status)}
+          ${reviewState(status)}
           <void-actions justify="end">
             ${status === "pending"
               ? html`

@@ -22,6 +22,10 @@ declare namespace Cloudflare {
     VERIFICATION_INGEST_TOKENS?: string;
     /** More trusted verifier suites: a JSON array of MicrofrontendVerificationSuite. */
     VERIFICATION_TRUSTED_SUITES_JSON?: string;
+    /** Secret. Bearer tokens of the coordinator that may hand in security scans, separated by commas. Without one, all are refused. */
+    SECURITY_SCAN_INGEST_TOKENS?: string;
+    /** More trusted policies for security scans: a JSON object by version. */
+    SECURITY_SCAN_POLICIES_JSON?: string;
     /** Names of the stores that may hold evidence, separated by commas. Without one, no report with evidence is taken. */
     VERIFICATION_EVIDENCE_STORES?: string;
     /**

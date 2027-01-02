@@ -2,7 +2,7 @@
 // Finds credentials that somebody left in a text by mistake. It knows common forms only.
 
 const SECRETS: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY/,
+  /-----BEGIN [A-Z0-9 ]+/,
   /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/,
   /\b(?:gh[oprsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,})/,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
@@ -17,3 +17,7 @@ const SECRETS: readonly RegExp[] = [
 
 export const secretProblem = (value: string): string | undefined =>
   SECRETS.some((pattern) => pattern.test(value)) ? "looks like it has a password, key or token in it" : undefined;
+
+/** Whether a variable holds a credential, going by its name, such as "DB_PASSWORD" or "GITHUB_TOKEN". */
+export const isSecretName = (name: string): boolean =>
+  /(?:^|_)(?:password|passwd|passphrase|secret|token|credentials?|api_?key|access_?key|private_?key|signing_?key|encryption_?key)$/i.test(name);

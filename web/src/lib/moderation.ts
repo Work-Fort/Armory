@@ -21,11 +21,15 @@ const WARNING_LABELS: Record<string, string> = {
   verification_failed: "Verification failed",
   verification_inconclusive: "Verification inconclusive",
   candidate_regression: "Candidate regression",
+  security_scan_failed: "Problem found",
+  security_installs_paused: "Problem found",
+  security_scan_inconclusive: "Check did not finish",
 };
 
 /** Warnings about what is wrong, and not only about what changed. */
 const SERIOUS = [
   "registry_owner_mismatch", "previously_delisted", "verification_failed", "verification_inconclusive", "candidate_regression",
+  "security_scan_failed", "security_installs_paused", "security_scan_inconclusive",
 ];
 
 const isSerious = ({ code }: { code: string }) => SERIOUS.includes(code);

@@ -107,6 +107,14 @@ export const statusState = (status: string) => {
   return html`<void-state color=${color}>${status}</void-state>`;
 };
 
+const REVIEW_LABELS: Record<string, string> = { pending: "Not finished yet", approved: "Passed", rejected: "Not accepted" };
+
+/** How the review of a publisher's own submission went. It never says that somebody looks at it. */
+export const reviewState = (status: string) => {
+  const color = { pending: "info", approved: "success", rejected: "error" }[status] ?? "default";
+  return html`<void-state color=${color} data-review=${status}>${(Object.hasOwn(REVIEW_LABELS, status) ? REVIEW_LABELS[status] : undefined) ?? status}</void-state>`;
+};
+
 type Labels = Record<string, readonly [label: string, color: string]>;
 
 const labelOf = (labels: Labels, value: string) =>

@@ -11,19 +11,20 @@ import { CACHE_CONTROL, categoriesOf, json, listPublished } from "./listing";
 import { APP_NAME, APP_NAME_MAX } from "./manifest";
 import { releaseBindings, selectBindings, type BindingRow } from "./release-artifacts";
 import { methodNotAllowed, notFound } from "./responses";
+import { readScan, scanColumn, type ScanRow } from "./security-records";
 import { publicVerifications, selectPublic, type PublicRow } from "./verification-records";
 import { catalogApp, type AppRow } from "./wire";
 import {
-  catalogWorkflow, listWorkflows, publicBundle, SELECT_PUBLISHED_WORKFLOWS, workflowDetail, type WorkflowRow,
+  listWorkflows, publicBundle, publishedWorkflow, selectPublishedWorkflows, workflowDetail, type PublishedWorkflowRow,
 } from "./workflow-catalog";
 
 /** For what has its digest in its address. */
 const FOREVER = "public, max-age=31536000, immutable";
 
 /** Part of the catalog's ETag. Raise it when the same data is written differently. */
-const CATALOG_FORMAT = 6;
+const CATALOG_FORMAT = 7;
 
-interface PublishedRow extends AppRow {
+interface PublishedRow extends AppRow, ScanRow {
   published_revision_id: string;
 }
 
@@ -33,8 +34,11 @@ interface ListedAppRow extends PublishedRow {
   updated_at: string;
 }
 
-const LISTED_COLUMNS =
-  "apps.manifest_json, apps.published_revision_id, apps.icon_sha256, apps.icon_ext, apps.owner_github_login, apps.created_at, apps.updated_at";
+const publishedColumns = (env: Cloudflare.Env) =>
+  `apps.manifest_json, apps.published_revision_id, apps.icon_sha256, apps.icon_ext,
+   ${scanColumn("apps.published_revision_id", env)} AS security_scan`;
+const listedColumns = (env: Cloudflare.Env) =>
+  `${publishedColumns(env)}, apps.owner_github_login, apps.created_at, apps.updated_at`;
 
 /** Answers a public path, or returns undefined if the path is not one. */
 export async function publicApi(
@@ -113,16 +117,18 @@ interface Additions {
   releases: ReturnType<typeof releaseBindings>;
 }
 
-/** A published app with its digest, its artifacts and what the tests of exactly its published revision found. */
+/** A published app with its digest, its artifacts and what the tests and the scan of exactly its published revision found. */
 async function publishedApp(row: PublishedRow, origin: string, { verifications, releases }: Additions) {
   const app = catalogApp(row, origin);
   const verification = verifications.get(row.published_revision_id);
   const releaseArtifacts = releases.get(row.published_revision_id);
+  const securityScan = readScan(row);
   return {
     ...app,
     entryDigest: await entryDigest(app),
     ...(verification && { verification }),
     ...(releaseArtifacts && { releaseArtifacts }),
+    ...(securityScan && { securityScan }),
   };
 }
 
@@ -157,9 +163,9 @@ async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
   const [meta, apps, workflows, verified, released] = await env.DB.batch([
     env.DB.prepare("SELECT updated_at, version FROM catalog_meta WHERE id = 1"),
     env.DB.prepare(
-      "SELECT manifest_json, published_revision_id, icon_sha256, icon_ext FROM apps WHERE status = 'published' ORDER BY id",
+      `SELECT ${publishedColumns(env)} FROM apps WHERE status = 'published' ORDER BY id`,
     ),
-    env.DB.prepare(SELECT_PUBLISHED_WORKFLOWS),
+    env.DB.prepare(selectPublishedWorkflows(env)),
     ...selectAdditions("SELECT published_revision_id FROM apps WHERE status = 'published'").map((sql) => env.DB.prepare(sql)),
   ]);
   const current = meta?.results[0] as { updated_at: string; version: number } | undefined;
@@ -171,14 +177,14 @@ async function catalog(env: Cloudflare.Env, origin: string): Promise<Response> {
       schemaVersion: 1,
       updatedAt: current.updated_at,
       apps: await Promise.all((apps.results as PublishedRow[]).map((row) => publishedApp(row, origin, added))),
-      workflows: await Promise.all((workflows.results as WorkflowRow[]).map((row) => catalogWorkflow(row, origin))),
+      workflows: await Promise.all((workflows.results as PublishedWorkflowRow[]).map((row) => publishedWorkflow(row, origin))),
     },
     `"${String(CATALOG_FORMAT)}-${String(current.version)}"`,
   );
 }
 
 const listApps = (url: URL, request: Request, env: Cloudflare.Env, ctx: ExecutionContext) =>
-  listPublished<ListedAppRow>("apps", LISTED_COLUMNS, url, request, env, ctx, async ({ rows, ...page }) => {
+  listPublished<ListedAppRow>("apps", listedColumns(env), url, request, env, ctx, async ({ rows, ...page }) => {
     const added = await additionsOf(env, rows);
     return json(ListAppsResponseSchema, {
       ...page,
@@ -188,7 +194,7 @@ const listApps = (url: URL, request: Request, env: Cloudflare.Env, ctx: Executio
 
 async function appDetail(env: Cloudflare.Env, origin: string, id: string): Promise<Response> {
   const row = await env.DB.prepare(
-    `SELECT ${LISTED_COLUMNS} FROM apps WHERE id = ? AND status = 'published'`,
+    `SELECT ${listedColumns(env)} FROM apps WHERE id = ? AND status = 'published'`,
   )
     .bind(id)
     .first<ListedAppRow>();

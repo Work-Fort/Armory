@@ -8,9 +8,11 @@ import { Fields } from "./body";
 import { deleteDelistedManifests, supersedeUnpublished } from "./release-artifacts";
 import { errorResponse, notFound } from "./responses";
 import { reviewWarnings } from "./review";
+import { scanColumn } from "./security-records";
+import { canReopen, currentScanWarnings, insertWaiver, needsWaiver, scanDetails, WAIVER, waivePublished, waiverRequired } from "./security-waivers";
 import { bootstrapAdmins, type User } from "./session";
 import { selectSubmissions, submission, submissionResponse, type SubmissionRow } from "./submissions";
-import { APPS, BLOCKED, decisionRefusal, notOwnerOf, pendingIdsOf, type Decided } from "./submission-rules";
+import { APPS, BLOCKED, decisionRefusal, latestRevision, notOwnerOf, pendingIdsOf, type Decided } from "./submission-rules";
 import { baselinesOf, readComparisons, readSummaries } from "./verification-records";
 import { catalogApp, JSON_TYPE, messageJson, readPaging } from "./wire";
 
@@ -25,10 +27,11 @@ interface ReviewRow extends SubmissionRow {
   delist_reason: string | null;
   /** For `readComparisons`. */
   baselines: string;
+  security_scan: string | null;
 }
 
-const SELECT_REVIEWS = selectSubmissions(
-  `, a.manifest_json AS app_manifest_json, a.icon_sha256 AS app_icon_sha256, a.icon_ext AS app_icon_ext,
+const selectReviews = (env: Cloudflare.Env) => selectSubmissions(
+  `, ${scanColumn(latestRevision(APPS), env)} AS security_scan, a.manifest_json AS app_manifest_json, a.icon_sha256 AS app_icon_sha256, a.icon_ext AS app_icon_ext,
      a.status AS app_status, a.delist_reason, ${baselinesOf("r.id")} AS baselines`,
   "LEFT JOIN apps AS a ON a.id = s.app_id",
 );
@@ -46,7 +49,7 @@ function review(row: ReviewRow, origin: string, admin: User) {
   return {
     submission: submission(row, origin, admin),
     publishedApp: published,
-    warnings: reviewWarnings({
+    warnings: [...reviewWarnings({
       app: catalogApp(row, origin),
       iconSha256: row.icon_sha256,
       submitterLogin: row.submitter_github_login,
@@ -54,7 +57,7 @@ function review(row: ReviewRow, origin: string, admin: User) {
       delisted: row.app_status === "delisted" ? { reason: row.delist_reason } : undefined,
       verifications,
       comparisons,
-    }),
+    }), ...currentScanWarnings(row, row.status)],
     verificationComparisons: comparisons,
   };
 }
@@ -75,7 +78,7 @@ export async function listSubmissions(request: Request, env: Cloudflare.Env, adm
     env.DB.prepare("SELECT count(*) AS total FROM submissions WHERE status = ?").bind(status),
     env.DB.prepare(
       // The page is chosen first, so that only its rows have their results read.
-      `${SELECT_REVIEWS} WHERE s.id IN (
+      `${selectReviews(env)} WHERE s.id IN (
          SELECT s.id FROM submissions AS s WHERE s.status = ? ORDER BY ${order} LIMIT ? OFFSET ?)
        ORDER BY ${order}`,
     ).bind(status, limit, (page - 1) * limit),
@@ -96,7 +99,7 @@ export async function readSubmission(
   admin: User,
   id: string,
 ): Promise<Response> {
-  const row = await env.DB.prepare(`${SELECT_REVIEWS} WHERE s.id = ?`).bind(id).first<ReviewRow>();
+  const row = await env.DB.prepare(`${selectReviews(env)} WHERE s.id = ?`).bind(id).first<ReviewRow>();
   if (!row) return notFound();
   const body = messageJson(GetAdminSubmissionResponseSchema, {
     review: review(row, new URL(request.url).origin, admin),
@@ -114,77 +117,117 @@ export const bumpCatalog = (env: Cloudflare.Env, now: string, auditId: string) =
     `UPDATE catalog_meta SET version = version + 1, updated_at = ? WHERE id = 1 AND ${AUDITED}`,
   ).bind(now, auditId);
 
-/** POST /api/v1/admin/submissions/{id}/approve: publishes the exact revision the admin saw. */
+/** The changes that publish a revision. `reviewer` is null if no person decided. */
+export const publishApp = (
+  env: Cloudflare.Env,
+  now: string,
+  { id, revision, reviewer, note }: { id: string; revision: number; reviewer: number | null; note: string | null },
+  auditId: string,
+): D1PreparedStatement[] => [
+  env.DB.prepare(
+    `UPDATE submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
+  ).bind(reviewer, now, note, now, id, auditId),
+  // An older one, such as an admin's, could bring an old version back.
+  env.DB.prepare(
+    `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = 'Another submission for this app was approved.', updated_at = ?
+     WHERE app_id = (SELECT app_id FROM submissions WHERE id = ?) AND status = 'pending' AND ${AUDITED}`,
+  ).bind(reviewer, now, now, id, auditId),
+  supersedeUnpublished(
+    env, now, `s.app_id = (SELECT app_id FROM submissions WHERE id = ?) AND ${AUDITED}`, [id, auditId],
+  ),
+  // Before the change of the app, because it reads the old revision.
+  env.DB.prepare(
+    `UPDATE release_artifacts SET status = 'superseded', superseded_at = ?
+     WHERE status = 'active' AND submission_revision_id = (
+       SELECT a.published_revision_id FROM apps AS a JOIN submissions AS s ON s.app_id = a.id WHERE s.id = ?)
+       AND ${AUDITED}`,
+  ).bind(now, id, auditId),
+  // An update keeps the owner, whoever submitted it.
+  env.DB.prepare(
+    `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
+       description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
+     SELECT s.app_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
+       r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
+       r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, 'published', r.id, ?, ?
+     FROM submissions AS s JOIN submission_revisions AS r ON r.submission_id = s.id
+     WHERE s.id = ? AND r.revision_number = ? AND ${AUDITED}
+     ON CONFLICT (id) DO UPDATE SET manifest_json = excluded.manifest_json, category = excluded.category,
+       label = excluded.label, tagline = excluded.tagline, description = excluded.description,
+       icon_sha256 = excluded.icon_sha256, icon_ext = excluded.icon_ext, status = excluded.status,
+       published_revision_id = excluded.published_revision_id, updated_at = excluded.updated_at,
+       delist_reason = NULL`,
+  ).bind(now, now, id, revision, auditId),
+  bumpCatalog(env, now, auditId),
+];
+
+/** The changes that reject a submission. */
+export const closeApp = (
+  env: Cloudflare.Env,
+  now: string,
+  { id, reviewer, reason }: { id: string; reviewer: number | null; reason: string },
+  auditId: string,
+): D1PreparedStatement[] => [
+  env.DB.prepare(
+    `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
+       review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
+  ).bind(reviewer, now, reason, now, id, auditId),
+  supersedeUnpublished(env, now, `s.id = ? AND ${AUDITED}`, [id, auditId]),
+];
+
+/** More of an audit entry about the submission `s` that is published. */
+export const PUBLISHED_APP = `'app_id', s.app_id, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
+  'submitter_github_login', s.submitter_github_login,
+  'rejected_submissions', ${pendingIds("p.app_id = s.app_id AND p.id <> s.id")}`;
+
+/**
+ * POST /api/v1/admin/submissions/{id}/approve: publishes the exact revision the admin saw. If
+ * its current security scan failed, that needs a reason for the exception. With one, it also
+ * makes the exception for a revision that is already published, and publishes one that the
+ * automated review rejected.
+ */
 export async function approveSubmission(
   request: Request,
   env: Cloudflare.Env,
   admin: User,
   id: string,
 ): Promise<Response> {
-  const fields = await Fields.read(request, ["revision", "note"]);
+  const fields = await Fields.read(request, ["revision", "note", "security_waiver_reason"]);
   if (fields instanceof Response) return fields;
   const revision = fields.positiveInteger("revision");
   const note = fields.optionalText("note", REASON);
+  const waiver = fields.optionalText("security_waiver_reason", WAIVER);
   const invalid = fields.refusal();
   if (invalid) return invalid;
 
   const now = new Date().toISOString();
   const configured = JSON.stringify(bootstrapAdmins(env));
+  const select = env.DB.prepare(
+    `${selectSubmissions(`, ${BLOCKED} AS blocked, ${NOT_OWNER} AS not_owner, ${needsWaiver(APPS, env)} AS needs_waiver`)} WHERE s.id = ?`,
+  ).bind(configured, id);
   const { done, row } = await audited(
     env, admin, now,
     {
       action: "approve",
       targetType: "submission",
       targetId: id,
-      details: { revision, note },
-      storedDetails: `json_object('app_id', s.app_id, 'submitter_github_id', CAST(s.submitter_github_id AS TEXT),
-        'submitter_github_login', s.submitter_github_login,
-        'rejected_submissions', ${pendingIds("p.app_id = s.app_id AND p.id <> s.id")})`,
-      when: `FROM submissions AS s WHERE s.id = ? AND s.status = 'pending' AND s.latest_revision = ?
-        AND NOT ${BLOCKED} AND NOT ${NOT_OWNER}`,
-      values: [id, revision, configured],
+      details: { revision, note, security_waiver_reason: waiver },
+      storedDetails: `json_object(${PUBLISHED_APP}, ${scanDetails(APPS, env)})`,
+      when: `FROM submissions AS s WHERE s.id = ? AND (s.status = 'pending' OR (? AND ${canReopen(APPS, env)})) AND s.latest_revision = ?
+        AND NOT ${BLOCKED} AND NOT ${NOT_OWNER} AND (? OR NOT ${needsWaiver(APPS, env)})`,
+      values: [id, waiver === undefined ? 0 : 1, revision, configured, waiver === undefined ? 0 : 1],
     },
     (auditId) => [
-      env.DB.prepare(
-        `UPDATE submissions SET status = 'approved', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(admin.id, now, note ?? null, now, id, auditId),
-      // An older one, such as an admin's, could bring an old version back.
-      env.DB.prepare(
-        `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = 'Another submission for this app was approved.', updated_at = ?
-         WHERE app_id = (SELECT app_id FROM submissions WHERE id = ?) AND status = 'pending' AND ${AUDITED}`,
-      ).bind(admin.id, now, now, id, auditId),
-      supersedeUnpublished(
-        env, now, `s.app_id = (SELECT app_id FROM submissions WHERE id = ?) AND ${AUDITED}`, [id, auditId],
-      ),
-      // Before the change of the app, because it reads the old revision.
-      env.DB.prepare(
-        `UPDATE release_artifacts SET status = 'superseded', superseded_at = ?
-         WHERE status = 'active' AND submission_revision_id = (
-           SELECT a.published_revision_id FROM apps AS a JOIN submissions AS s ON s.app_id = a.id WHERE s.id = ?)
-           AND ${AUDITED}`,
-      ).bind(now, id, auditId),
-      // An update keeps the owner, whoever submitted it.
-      env.DB.prepare(
-        `INSERT INTO apps (id, owner_github_id, owner_github_login, manifest_json, category, label, tagline,
-           description, icon_sha256, icon_ext, status, published_revision_id, created_at, updated_at)
-         SELECT s.app_id, s.submitter_github_id, s.submitter_github_login, r.manifest_json,
-           r.manifest_json ->> '$.category', r.manifest_json ->> '$.label', r.manifest_json ->> '$.tagline',
-           r.manifest_json ->> '$.description', r.icon_sha256, r.icon_ext, 'published', r.id, ?, ?
-         FROM submissions AS s JOIN submission_revisions AS r ON r.submission_id = s.id
-         WHERE s.id = ? AND r.revision_number = ? AND ${AUDITED}
-         ON CONFLICT (id) DO UPDATE SET manifest_json = excluded.manifest_json, category = excluded.category,
-           label = excluded.label, tagline = excluded.tagline, description = excluded.description,
-           icon_sha256 = excluded.icon_sha256, icon_ext = excluded.icon_ext, status = excluded.status,
-           published_revision_id = excluded.published_revision_id, updated_at = excluded.updated_at,
-           delist_reason = NULL`,
-      ).bind(now, now, id, revision, auditId),
-      bumpCatalog(env, now, auditId),
+      ...(waiver === undefined ? [] : [insertWaiver(env, APPS, now, id, waiver, auditId)]),
+      ...publishApp(env, now, { id, revision, reviewer: admin.id, note: note ?? null }, auditId),
     ],
-    env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind(configured, id),
+    select,
   );
-  return done && row ? submissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, APPS);
+  const waived = !done && waiver !== undefined && (await waivePublished(env, APPS, admin, now, { id, revision, reason: waiver }));
+  return (done || waived) && row
+    ? submissionResponse(request, row, admin)
+    : (waiverRequired(row, revision) ?? decisionRefusal(row as Decided | undefined, revision, APPS));
 }
 
 /** POST /api/v1/admin/submissions/{id}/reject */
@@ -214,13 +257,7 @@ export async function rejectSubmission(
       when: "FROM submissions AS s WHERE s.id = ? AND s.status = 'pending' AND s.latest_revision = ?",
       values: [id, revision],
     },
-    (auditId) => [
-      env.DB.prepare(
-        `UPDATE submissions SET status = 'rejected', reviewed_by_github_id = ?, reviewed_at = ?,
-           review_note = ?, updated_at = ? WHERE id = ? AND ${AUDITED}`,
-      ).bind(admin.id, now, reason, now, id, auditId),
-      supersedeUnpublished(env, now, `s.id = ? AND ${AUDITED}`, [id, auditId]),
-    ],
+    (auditId) => closeApp(env, now, { id, reviewer: admin.id, reason }, auditId),
     env.DB.prepare(`${SELECT_DECIDED} WHERE s.id = ?`).bind("[]", id),
   );
   return done && row ? submissionResponse(request, row, admin) : decisionRefusal(row as Decided | undefined, revision, APPS);

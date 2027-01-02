@@ -833,6 +833,46 @@ armory-workflows .catalog-category {
   color: var(--void-color-caution);
 }
 
+/* A problem that is serious. Small ones keep the yellow. */
+[data-finding="serious"] > .sign[data-sign="warning"] {
+  color: var(--void-color-error);
+}
+
+[data-security-alert] p {
+  margin: 0;
+}
+
+/* The result of the security check: a shield and the words. */
+.check {
+  display: inline-flex;
+  gap: var(--void-space-2);
+  align-items: center;
+  /* Its icon would move it up from its label. */
+  vertical-align: top;
+}
+
+.check svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.check[data-check="good"] {
+  color: var(--void-color-success);
+}
+
+.check[data-check="bad"] {
+  color: var(--void-color-error);
+}
+
+.check[data-check="caution"] {
+  color: var(--void-color-caution);
+}
+
+.check[data-check="muted"] {
+  color: var(--void-color-text-secondary);
+}
+
 /* A list with a line between its items, without boxes. */
 .ruled {
   max-width: calc(var(--void-measure) * 1.25);

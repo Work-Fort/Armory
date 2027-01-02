@@ -7,6 +7,7 @@ import {
   type DeployInputs, type OidcValues,
 } from "../lib/compose";
 import { tagBadge } from "../lib/overflow";
+import { checkAlert, checkFacts, checkFindings } from "../lib/security-check";
 import { orderTags } from "../lib/tags";
 import {
   appIcon, backLink, coverageLabels, date, empty, failure, loading, outcomeState, outsideLink, valueOf, View,
@@ -72,8 +73,10 @@ export class DetailPage extends View<DetailState> {
             </div>
           </div>
         </void-page-head>
+        ${checkAlert(app.securityScan)}
         <div class="detail">
           <div class="detail-main">
+            ${checkFindings(app.securityScan)}
             <void-section>
               <void-section-head><h2>About</h2></void-section-head>
               <p class="prewrap">${app.description}</p>
@@ -119,6 +122,7 @@ function facts(app: CatalogApp, detail: AppDetail) {
       <void-panel-body>
         <void-description-list class="facts">
           <dl>
+            ${checkFacts(app.securityScan)}
             ${fact("Version", app.version)}
             ${author ? fact("Made by", author.url ? outsideLink(author.url, author.name) : author.name) : nothing}
             ${fact("License", app.license)}
