@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { ApiError, errorText } from "./api";
-import { rememberReturn, session } from "./session";
+import { session } from "./session";
 
 /** A page or a part of one. It renders into the page itself, so the theme's styles apply. */
 export abstract class View<State extends object> extends LitElement {
@@ -153,8 +153,12 @@ export const coverageLabel = (check: string) =>
 
 export const coverageLabels = (checks: readonly string[]) => checks.map(coverageLabel).join(", ");
 
-export const signInButton = () => html`
-  <void-button variant="filled"><a href="/auth/github" @click=${rememberReturn}>Sign in with GitHub</a></void-button>`;
+/** Signs in and comes back to this page. The server checks and keeps the path meanwhile. */
+export const signInButton = () => {
+  const path = location.pathname + location.search;
+  const href = path === "/" ? "/auth/github" : `/auth/github?return_to=${encodeURIComponent(path)}`;
+  return html`<void-button variant="filled"><a href=${href}>Sign in with GitHub</a></void-button>`;
+};
 
 /** The problems of a form, by the path of their field. */
 export const problemList = (problems: Map<string, string>) => html`
